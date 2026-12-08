@@ -8,6 +8,7 @@
         "player-component.js",
         "stream-utils.js",
         "i18n.js",
+        "a11y-features.js",
         "mathcat.js",
         "arabic-math.js",
         "moss-tts-engine.js",

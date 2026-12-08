@@ -12,6 +12,14 @@ import {
 } from './stream-utils.js';
 // the player chrome is translatable; the document keeps its own lang.
 import { applyTranslations, direction, resolveLang, translate } from './i18n.js';
+import {
+    BUILTIN_PROFILES,
+    buildTextMap,
+    resolveProfile,
+    sentenceSpans,
+    susScore,
+    wordSpanAt,
+} from './a11y-features.js';
 
 // Arabic rules are not compiled into the wasm, so they load from the module URL.
 const ARABIC_RULES_DIR = new URL('./Rules/Languages/ar/', import.meta.url);
@@ -30,6 +38,12 @@ const PROFILE_KEYS = [
     'volume',
     'ttsEngine',
     'isHighContrast',
+    'pitch',
+    'mathOnly',
+    'highlightStyle',
+    'highlightGranularity',
+    'focusMode',
+    'profileName',
 ];
 const ARABIC_RULE_FILES = [
     'definitions.yaml',
@@ -97,6 +111,19 @@ class MathReadAloudPlayer extends HTMLElement {
         this.mathPaused = false;
         this.mathPausedRemaining = null;
         this.mathSpeechCtx = null;
+        this.pitch = 1;
+        this.mathOnly = false;
+        this.highlightStyle = 'background';
+        this.highlightGranularity = 'block';
+        this.focusMode = false;
+        this.profileName = 'default';
+        // research telemetry: when the page loaded, first play, first adjustment, counters.
+        this.loadedAt = Date.now();
+        this.firstPlayAt = null;
+        this.firstAdjustmentAt = null;
+        this.adjustmentCount = 0;
+        this.replayCount = 0;
+        this.susShown = false;
     }
 
     connectedCallback() {
@@ -344,6 +371,36 @@ class MathReadAloudPlayer extends HTMLElement {
                 @media (max-width: 750px) {
                     :host([dir="rtl"]) .settings-panel { left: 12px; right: auto; }
                 }
+
+                .settings-panel textarea, .settings-panel input[type="text"] {
+                    width: 100%; font: inherit; font-size: 14px; padding: 6px;
+                    border-radius: 6px; border: 1px solid #666; background: #111; color: #fff;
+                }
+                .row { display: flex; gap: 6px; }
+                .row > * { flex: 1; }
+                dialog.ra-dialog {
+                    max-width: min(560px, calc(100vw - 32px));
+                    max-height: calc(100vh - 64px);
+                    overflow-y: auto;
+                    border: 2px solid #444;
+                    border-radius: 12px;
+                    padding: 20px;
+                    font-size: 15px;
+                    line-height: 1.5;
+                    color: #111;
+                    background: #fff;
+                }
+                dialog.ra-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+                dialog.ra-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+                dialog.ra-dialog table { border-collapse: collapse; width: 100%; }
+                dialog.ra-dialog td, dialog.ra-dialog th { padding: 4px 6px; border-bottom: 1px solid #ddd; text-align: start; }
+                dialog.ra-dialog kbd { border: 1px solid #999; border-radius: 4px; padding: 0 5px; font-family: inherit; }
+                dialog.ra-dialog fieldset { border: 1px solid #ccc; border-radius: 8px; margin: 0 0 10px; }
+                dialog.ra-dialog fieldset label { margin-inline-end: 10px; white-space: nowrap; }
+                dialog.ra-dialog button { min-height: 44px; min-width: 44px; padding: 0 16px; font: inherit; cursor: pointer; }
+                @media (prefers-reduced-motion: reduce) {
+                    :host *, :host *::before, :host *::after { transition: none !important; animation: none !important; }
+                }
             </style>
 
             <div class="player-bar" id="player-bar" role="toolbar" aria-label="Audio Player Controls" aria-controls="player-content">
@@ -458,9 +515,85 @@ class MathReadAloudPlayer extends HTMLElement {
                         <option value="literal" data-i18n="literalMode">Literal (read the symbols)</option>
                     </select>
                 </fieldset>
+                <fieldset id="pitch-group">
+                    <legend data-i18n="pitch">Pitch</legend>
+                    <label for="pitch-slider" data-i18n="voicePitch">Voice pitch</label>
+                    <input type="range" id="pitch-slider" min="0.5" max="2" step="0.1" value="1">
+                </fieldset>
+
+                <fieldset id="reading-group">
+                    <legend data-i18n="readingAids">Reading aids</legend>
+                    <label><input type="checkbox" id="math-only-toggle"> <span data-i18n="mathOnly">Read equations only</span></label>
+                    <label><input type="checkbox" id="focus-mode-toggle"> <span data-i18n="focusMode">Focus mode (dim other text)</span></label>
+                    <label for="highlight-style-select" data-i18n="highlightStyle">Highlight style</label>
+                    <select id="highlight-style-select">
+                        <option value="background" data-i18n="hlBackground">Coloured background</option>
+                        <option value="underline" data-i18n="hlUnderline">Underline (no colour)</option>
+                        <option value="bold" data-i18n="hlBold">Bold text (no colour)</option>
+                    </select>
+                    <label for="granularity-select" data-i18n="highlightGranularity">Highlight unit</label>
+                    <select id="granularity-select">
+                        <option value="block" data-i18n="granBlock">Whole block</option>
+                        <option value="sentence" data-i18n="granSentence">Sentence</option>
+                        <option value="word" data-i18n="granWord">Word</option>
+                    </select>
+                    <p data-i18n="granularityHint">Sentence and word highlighting work with browser speech.</p>
+                </fieldset>
+
+                <fieldset id="profile-group">
+                    <legend data-i18n="profiles">Profiles</legend>
+                    <label for="profile-select" data-i18n="profile">Profile</label>
+                    <select id="profile-select"></select>
+                    <label for="profile-name" data-i18n="saveProfileAs">Save current settings as</label>
+                    <div class="row">
+                        <input type="text" id="profile-name" maxlength="40">
+                        <button type="button" id="save-profile-btn" class="reset-btn" data-i18n="save">Save</button>
+                    </div>
+                </fieldset>
+
                 <!-- one action returns every adjustment to its default. -->
                 <button type="button" id="reset-profile-btn" class="reset-btn" data-i18n="resetDefaults">Reset to defaults</button>
+
+                <fieldset id="feedback-group">
+                    <legend data-i18n="feedback">Feedback</legend>
+                    <label for="issue-text" data-i18n="reportIssue">Report an accessibility problem</label>
+                    <textarea id="issue-text" rows="3" maxlength="1000"></textarea>
+                    <button type="button" id="report-issue-btn" class="reset-btn" data-i18n="send">Send</button>
+                    <button type="button" id="open-sus-btn" class="reset-btn" data-i18n="rateUsability">Rate this player (SUS)</button>
+                    <button type="button" id="open-help-btn" class="reset-btn" data-i18n="keyboardHelp">Keyboard shortcuts (?)</button>
+                </fieldset>
             </div>
+
+            <dialog id="help-dialog" class="ra-dialog" aria-labelledby="help-title">
+                <h2 id="help-title" data-i18n="keyboardHelpTitle">Keyboard shortcuts</h2>
+                <table>
+                    <tbody>
+                        <tr><td><kbd>Space</kbd></td><td data-i18n="play">Play</td></tr>
+                        <tr><td><kbd>PageDown</kbd> / <kbd>PageUp</kbd></td><td data-i18n="nextPrevSection">Next / previous section</td></tr>
+                        <tr><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td data-i18n="nextPrevEquation">Next / previous equation</td></tr>
+                        <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td data-i18n="firstLast">First / last section</td></tr>
+                        <tr><td><kbd>0</kbd>–<kbd>9</kbd></td><td data-i18n="jumpTenth">Jump to a tenth of the document</td></tr>
+                        <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> / <kbd>→</kbd></td><td data-i18n="nudgeHelp">Back / forward a little</td></tr>
+                        <tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td data-i18n="playbackSpeed">Playback speed</td></tr>
+                        <tr><td><kbd>R</kbd></td><td data-i18n="replayEquation">Replay current equation</td></tr>
+                        <tr><td><kbd>E</kbd></td><td data-i18n="mathOnly">Read equations only</td></tr>
+                        <tr><td><kbd>O</kbd></td><td data-i18n="focusMode">Focus mode</td></tr>
+                        <tr><td><kbd>B</kbd></td><td data-i18n="resumeBookmark">Resume where you stopped</td></tr>
+                        <tr><td><kbd>M</kbd></td><td data-i18n="muteHelp">Mute</td></tr>
+                        <tr><td><kbd>C</kbd></td><td data-i18n="highContrast">High contrast</td></tr>
+                        <tr><td><kbd>S</kbd></td><td data-i18n="speechSettings">Speech settings</td></tr>
+                        <tr><td><kbd>F</kbd></td><td data-i18n="collapsePlayer">Collapse player</td></tr>
+                        <tr><td><kbd>?</kbd></td><td data-i18n="keyboardHelpTitle">Keyboard shortcuts</td></tr>
+                    </tbody>
+                </table>
+                <form method="dialog"><button data-i18n="close">Close</button></form>
+            </dialog>
+
+            <dialog id="sus-dialog" class="ra-dialog" aria-labelledby="sus-title">
+                <h2 id="sus-title" data-i18n="susTitle">How easy was this player to use?</h2>
+                <p data-i18n="susIntro">1 = strongly disagree, 5 = strongly agree.</p>
+                <form id="sus-form" method="dialog"></form>
+            </dialog>
             
             <div id="player-content" role="region" aria-label="Document content" data-i18n-aria="documentContent">
                 <slot></slot>
@@ -510,6 +643,48 @@ class MathReadAloudPlayer extends HTMLElement {
                     background-color: Highlight;
                     color: HighlightText;
                 }
+            }
+            /* non-colour highlight styles (WCAG 1.4.1). */
+            math-read-aloud-player.hl-underline .highlight-text {
+                background-color: transparent !important;
+                color: inherit !important;
+                box-shadow: none;
+                text-decoration: underline 3px;
+                text-underline-offset: 4px;
+            }
+            math-read-aloud-player.hl-underline .highlight-math {
+                background-color: transparent !important;
+                outline: none !important;
+                border-bottom: 4px solid currentColor;
+            }
+            math-read-aloud-player.hl-bold .highlight-text {
+                background-color: transparent !important;
+                color: inherit !important;
+                box-shadow: none;
+                font-weight: 700;
+            }
+            math-read-aloud-player.hl-bold .highlight-math {
+                background-color: transparent !important;
+                outline: 3px dashed currentColor !important;
+            }
+            math-read-aloud-player.hl-sub ::highlight(readaloud-sub) {
+                background-color: #ffc107;
+                color: #000;
+            }
+            math-read-aloud-player.hl-sub.hl-underline ::highlight(readaloud-sub),
+            math-read-aloud-player.hl-sub.hl-bold ::highlight(readaloud-sub) {
+                background-color: transparent;
+                color: inherit;
+                text-decoration: underline 3px;
+            }
+            /* focus mode dims every block except the one being read. */
+            math-read-aloud-player.focus-mode [id]:not([aria-current]):not(:has([aria-current])) {
+                opacity: 0.35;
+            }
+            math-read-aloud-player.focus-mode [id] [id] { opacity: 1; }
+            math-read-aloud-player .readaloud-desc { display: none; }
+            @media (prefers-reduced-motion: reduce) {
+                math-read-aloud-player [id] { transition: none; }
             }
         `;
         document.head.appendChild(lightDomStyle);
@@ -569,10 +744,18 @@ class MathReadAloudPlayer extends HTMLElement {
 
         // wire the speech settings controls.
         this.setupSpeechSettings();
+        this.setupA11yControls();
 
         this.audio.addEventListener('timeupdate', () => this.onTimeUpdate(), { signal: this.abort.signal });
         this.audio.addEventListener('loadedmetadata', () => this.onMetadataLoaded(), { signal: this.abort.signal });
-        this.audio.addEventListener('ended', () => this.resetPlayer(), { signal: this.abort.signal });
+        this.audio.addEventListener(
+            'ended',
+            () => {
+                this.resetPlayer();
+                this.maybeOpenSus();
+            },
+            { signal: this.abort.signal },
+        );
 
         this.progressBar.addEventListener('input', () => {
             this.audio.currentTime = this.progressBar.value;
@@ -643,6 +826,7 @@ class MathReadAloudPlayer extends HTMLElement {
             await this.ensureMathCAT();
         }
         this.restoreProfile();
+        this.describeAllMath();
         this.setupInteractions();
         this.setCollapsed(this.storageGet('readaloud:collapsed') === 'true', { persist: false });
     }
@@ -707,7 +891,7 @@ class MathReadAloudPlayer extends HTMLElement {
         }
         const segment = this.segments[index];
         const element = this.findById(segment.id);
-        if (!element) {
+        if (!element || (this.mathOnly && segment.type !== 'math')) {
             this.speakTtsSegment(index + 1);
             return;
         }
@@ -715,7 +899,7 @@ class MathReadAloudPlayer extends HTMLElement {
         this.ttsCursor = index;
         this.activeId = segment.id;
         this.updateHighlight(segment.id);
-        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        element.scrollIntoView({ behavior: this.scrollBehavior, block: 'center' });
         this.updateTtsProgress(index);
 
         if (segment.type === 'math') {
@@ -738,14 +922,76 @@ class MathReadAloudPlayer extends HTMLElement {
         this.speakTtsSegment(index + 1);
     }
 
-    speakTtsText(text, element) {
+    async speakTtsText(text, element) {
+        if (this.highlightGranularity === 'block' || !window.CSS?.highlights || typeof Highlight === 'undefined') {
+            return this.speakUtterance(text, element);
+        }
+        const { text: mapped, map } = buildTextMap(this.textNodesOf(element));
+        if (this.highlightGranularity === 'sentence') {
+            const generation = this.ttsGeneration;
+            for (const span of sentenceSpans(mapped)) {
+                if (generation !== this.ttsGeneration || this.state === 'IDLE') break;
+                this.setSubHighlight(map, span, mapped);
+                await this.speakUtterance(mapped.slice(span.start, span.end), element);
+            }
+        } else {
+            await this.speakUtterance(mapped, element, (charIndex) => {
+                const span = wordSpanAt(mapped, charIndex);
+                if (span) this.setSubHighlight(map, span, mapped);
+            });
+        }
+        this.clearSubHighlight();
+    }
+
+    // the readable text nodes of a block, skipping MathML annotations and generated descriptions.
+    textNodesOf(element) {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+            acceptNode: (node) =>
+                node.parentElement?.closest('annotation, annotation-xml, .readaloud-desc')
+                    ? NodeFilter.FILTER_REJECT
+                    : NodeFilter.FILTER_ACCEPT,
+        });
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        return nodes;
+    }
+
+    // sentence and word highlighting use the CSS Custom Highlight API, so the DOM is never rewritten.
+    setSubHighlight(map, span, text) {
+        const first = map[span.start];
+        const last = map[span.end - 1];
+        if (!first || !last) return;
+        const range = new Range();
+        range.setStart(first.node, first.offset);
+        range.setEnd(last.node, last.offset + 1);
+        CSS.highlights.set('readaloud-sub', new Highlight(range));
+        this.subHighlightText = text.slice(span.start, span.end);
+    }
+
+    clearSubHighlight() {
+        window.CSS?.highlights?.delete('readaloud-sub');
+        this.subHighlightText = null;
+    }
+
+    applyVoiceParams(utterance) {
+        utterance.rate = Number(this.currentSpeed) || 1;
+        utterance.pitch = Number(this.pitch) || 1;
+        utterance.volume = this.audio?.muted ? 0 : Math.min(Math.max(Number(this.volume), 0), 1);
+    }
+
+    speakUtterance(text, element, onWord) {
         return new Promise((resolve) => {
             const langElement = element.closest('[lang]');
             const lang = (element.getAttribute('lang') || langElement?.getAttribute('lang') || 'en').toLowerCase();
             const baseLang = lang.split('-')[0];
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.lang = lang;
-            utterance.rate = this.currentSpeed;
+            this.applyVoiceParams(utterance);
+            if (onWord) {
+                utterance.onboundary = (event) => {
+                    if (event.name === 'word' || event.name === undefined) onWord(event.charIndex);
+                };
+            }
             const voice = this.pickVoice(baseLang, lang);
             if (voice) utterance.voice = voice;
 
@@ -778,6 +1024,12 @@ class MathReadAloudPlayer extends HTMLElement {
         this.progressBar.value = '0';
         this.currentTimeDisplay.textContent = '0';
         this.setState('IDLE');
+        this.maybeOpenSus();
+    }
+
+    // sus="end" asks the System Usability Scale once, when the document has been read to the end.
+    maybeOpenSus() {
+        if (this.getAttribute('sus') === 'end' && !this.susShown) this.openSus();
     }
 
     setupAudioSources() {
@@ -929,6 +1181,7 @@ class MathReadAloudPlayer extends HTMLElement {
             } catch (error) {
                 console.warn('Arabic MathCAT rules unavailable; Arabic math uses arabic-math.js.', error);
             }
+            this.describeAllMath();
         } catch (error) {
             console.error('MathCAT failed:', error);
             // a wasm served with the wrong media type or blocked by COEP is a common failure.
@@ -960,6 +1213,15 @@ class MathReadAloudPlayer extends HTMLElement {
             pause_length: this.pauseLength,
             capital_letters: this.capitalLetters,
             reading_mode: this.literalReading ? 'literal' : 'intent',
+            pitch: this.pitch,
+            math_only: !!this.mathOnly,
+            highlight_style: this.highlightStyle,
+            highlight_granularity: this.highlightGranularity,
+            focus_mode: !!this.focusMode,
+            profile: this.profileName,
+            adjustment_count: this.adjustmentCount,
+            replay_count: this.replayCount,
+            ms_since_load: Date.now() - this.loadedAt,
         };
     }
 
@@ -970,6 +1232,16 @@ class MathReadAloudPlayer extends HTMLElement {
 
     // parameter changes share one event name with a param/value pair.
     logParam(param, value) {
+        this.adjustmentCount += 1;
+        // time-to-first-adjustment is the RQ3 measure of how soon a reader leaves the defaults.
+        if (this.firstAdjustmentAt === null) {
+            this.firstAdjustmentAt = Date.now();
+            this.logEvent('first_adjustment', {
+                param,
+                ms_to_first_adjustment: this.firstAdjustmentAt - this.loadedAt,
+                ms_after_first_play: this.firstPlayAt === null ? null : this.firstAdjustmentAt - this.firstPlayAt,
+            });
+        }
         this.logEvent('PARAM_CHANGE', { param, value });
         this.saveProfile();
     }
@@ -1024,18 +1296,93 @@ class MathReadAloudPlayer extends HTMLElement {
         this.classList.toggle('high-contrast-active', !!this.isHighContrast);
         this.contrastBtn.setAttribute('aria-pressed', String(!!this.isHighContrast));
         this.contrastBtn.querySelector('span').textContent = this.isHighContrast ? '☀️' : '🌓';
+        setValue('pitch-slider', String(this.pitch));
+        setValue('highlight-style-select', this.highlightStyle);
+        setValue('granularity-select', this.highlightGranularity);
+        const check = (id, value) => {
+            const node = this.shadowRoot.getElementById(id);
+            if (node) node.checked = !!value;
+        };
+        check('math-only-toggle', this.mathOnly);
+        check('focus-mode-toggle', this.focusMode);
+        this.renderProfileOptions();
+        this.applyReadingClasses();
+    }
+
+    // host classes drive the light-DOM highlight and focus styles.
+    applyReadingClasses() {
+        this.classList.toggle('hl-underline', this.highlightStyle === 'underline');
+        this.classList.toggle('hl-bold', this.highlightStyle === 'bold');
+        this.classList.toggle('hl-sub', this.highlightGranularity !== 'block');
+        this.classList.toggle('focus-mode', !!this.focusMode);
+        if (this.highlightGranularity === 'block') this.clearSubHighlight();
+    }
+
+    get savedProfiles() {
+        try {
+            const parsed = JSON.parse(this.storageGet('readaloud:profiles') || '{}');
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (error) {
+            return {};
+        }
+    }
+
+    renderProfileOptions() {
+        const select = this.shadowRoot.getElementById('profile-select');
+        if (!select) return;
+        select.textContent = '';
+        const add = (value, label) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            select.appendChild(option);
+        };
+        Object.keys(BUILTIN_PROFILES).forEach((name) => add(name, this.t(`profile_${name}`)));
+        Object.keys(this.savedProfiles).forEach((name) => add(name, name));
+        select.value =
+            this.profileName in BUILTIN_PROFILES || this.profileName in this.savedProfiles
+                ? this.profileName
+                : 'default';
+    }
+
+    applyNamedProfile(name) {
+        const profile = resolveProfile(name, this.savedProfiles);
+        if (!profile) return false;
+        Object.assign(this, profile);
+        this.profileName = name;
+        this.pauseFactor = Math.round(100 + Number(this.pauseLength) * 100);
+        this.applyProfileToControls();
+        this.applyMathcatPreferences();
+        this.saveProfile();
+        this.announce(this.t('profileApplied', { name: name in BUILTIN_PROFILES ? this.t(`profile_${name}`) : name }));
+        this.logEvent('profile_switched', { profile: name });
+        return true;
+    }
+
+    saveNamedProfile(rawName) {
+        const name = String(rawName || '')
+            .trim()
+            .slice(0, 40);
+        if (!name || name in BUILTIN_PROFILES) return false;
+        const profiles = this.savedProfiles;
+        profiles[name] = {};
+        PROFILE_KEYS.filter((key) => !['profileName', 'ttsEngine', 'preferredVoice'].includes(key)).forEach((key) => {
+            profiles[name][key] = this[key];
+        });
+        this.storageSet('readaloud:profiles', JSON.stringify(profiles));
+        this.profileName = name;
+        this.saveProfile();
+        this.renderProfileOptions();
+        this.announce(this.t('profileSaved', { name }));
+        this.logEvent('profile_saved', { profile: name });
+        return true;
     }
 
     resetProfile() {
         this.preferredVoice = null;
-        this.verbosity = 'Medium';
-        this.speechStyle = 'ClearSpeak';
+        Object.assign(this, resolveProfile('default'));
+        this.profileName = 'default';
         this.pauseFactor = 100;
-        this.pauseLength = 0.6;
-        this.capitalLetters = 'word';
-        this.literalReading = false;
-        this.currentSpeed = 1.0;
-        this.volume = 1;
         this.ttsEngine = 'browser';
         this.isHighContrast = false;
         this.applyProfileToControls();
@@ -1162,6 +1509,7 @@ class MathReadAloudPlayer extends HTMLElement {
         this.volumeSlider?.setAttribute('aria-label', this.t('narrationVolume'));
         this.status.textContent = this.t(this.statusKey || 'playing');
         this.populateVoices();
+        this.renderProfileOptions();
     }
 
     // collapse the bar to a compact pill.
@@ -1175,7 +1523,9 @@ class MathReadAloudPlayer extends HTMLElement {
             this.settingsPanel.classList.remove('active');
             this.settingsBtn.setAttribute('aria-expanded', 'false');
         }
-        if (persist) this.storageSet('readaloud:collapsed', String(this.isCollapsed));
+        // restoring the saved state on load is not a reader adjustment.
+        if (!persist) return;
+        this.storageSet('readaloud:collapsed', String(this.isCollapsed));
         this.logParam('collapsed', this.isCollapsed);
     }
 
@@ -1234,6 +1584,7 @@ class MathReadAloudPlayer extends HTMLElement {
         const previous = this.state;
         this.state = next;
         const playing = next === 'PLAYING';
+        if (playing && this.firstPlayAt === null) this.firstPlayAt = Date.now();
         this.playIcon.innerHTML = playing ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
         this.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
         this.playBtn.setAttribute('aria-pressed', String(playing));
@@ -1307,6 +1658,7 @@ class MathReadAloudPlayer extends HTMLElement {
         if (!segment) return;
         this.audio.pause();
         this.setState('PAUSED');
+        this.replayCount += 1;
         this.logEvent('MATH_REPLAY', { id: segment.id });
         // stop the in-flight utterance so its onend cannot resume the narration.
         window.speechSynthesis?.cancel();
@@ -1429,6 +1781,19 @@ class MathReadAloudPlayer extends HTMLElement {
         const activeSegment = this.segments.find((s) => currentTime >= s.start && currentTime < s.end);
         if (!activeSegment || this.activeId === activeSegment.id) return;
 
+        // math-only mode jumps the recording straight to the next equation.
+        if (this.mathOnly && activeSegment.type !== 'math') {
+            const next = this.segments.find((s) => s.type === 'math' && s.start >= activeSegment.end);
+            if (next) {
+                this.audio.currentTime = next.start;
+            } else {
+                this.audio.pause();
+                this.updateHighlight(null);
+                this.setState('IDLE');
+            }
+            return;
+        }
+
         this.activeId = activeSegment.id;
         const activeElement = this.findById(activeSegment.id);
         // never intercept a segment that has no element in the document.
@@ -1437,7 +1802,7 @@ class MathReadAloudPlayer extends HTMLElement {
             return;
         }
         this.updateHighlight(activeSegment.id);
-        activeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        activeElement.scrollIntoView({ behavior: this.scrollBehavior, block: 'center' });
 
         // math is intercepted even when MathCAT failed to load, so the literal-reading fallback runs instead.
         if (activeSegment.type === 'math') {
@@ -1465,6 +1830,7 @@ class MathReadAloudPlayer extends HTMLElement {
         const activeElement = this.findById(activeId);
         if (activeElement) {
             activeElement.setAttribute('aria-current', 'true');
+            this.storageSet(this.bookmarkKey, activeId);
             if (activeElement.tagName.toLowerCase() === 'math') {
                 activeElement.classList.add('highlight-math');
             } else {
@@ -1604,6 +1970,126 @@ class MathReadAloudPlayer extends HTMLElement {
         this.shadowRoot.getElementById('reset-profile-btn')?.addEventListener('click', () => this.resetProfile());
     }
 
+    setupA11yControls() {
+        const $ = (id) => this.shadowRoot.getElementById(id);
+        const pitch = $('pitch-slider');
+        pitch.addEventListener('input', () => {
+            this.pitch = Number(pitch.value);
+            this.logParam('pitch', this.pitch);
+        });
+        $('math-only-toggle').addEventListener('change', (e) => this.setMathOnly(e.target.checked));
+        $('focus-mode-toggle').addEventListener('change', (e) => this.setFocusMode(e.target.checked));
+        $('highlight-style-select').addEventListener('change', (e) => {
+            this.highlightStyle = e.target.value;
+            this.applyReadingClasses();
+            this.logParam('highlight_style', this.highlightStyle);
+        });
+        $('granularity-select').addEventListener('change', (e) => {
+            this.highlightGranularity = e.target.value;
+            this.applyReadingClasses();
+            this.logParam('highlight_granularity', this.highlightGranularity);
+        });
+        $('profile-select').addEventListener('change', (e) => this.applyNamedProfile(e.target.value));
+        $('save-profile-btn').addEventListener('click', () => {
+            if (this.saveNamedProfile($('profile-name').value)) $('profile-name').value = '';
+        });
+        $('report-issue-btn').addEventListener('click', () => {
+            if (this.reportIssue($('issue-text').value)) $('issue-text').value = '';
+        });
+        $('open-sus-btn').addEventListener('click', () => this.openSus());
+        $('open-help-btn').addEventListener('click', () => this.openHelp());
+        $('sus-form').addEventListener('submit', (e) => this.onSusSubmit(e));
+        this.renderProfileOptions();
+    }
+
+    setMathOnly(enabled) {
+        this.mathOnly = !!enabled;
+        const toggle = this.shadowRoot.getElementById('math-only-toggle');
+        if (toggle) toggle.checked = this.mathOnly;
+        this.announce(this.t(this.mathOnly ? 'mathOnlyOn' : 'mathOnlyOff'));
+        this.logParam('math_only', this.mathOnly);
+    }
+
+    setFocusMode(enabled) {
+        this.focusMode = !!enabled;
+        const toggle = this.shadowRoot.getElementById('focus-mode-toggle');
+        if (toggle) toggle.checked = this.focusMode;
+        this.applyReadingClasses();
+        this.logParam('focus_mode', this.focusMode);
+    }
+
+    reportIssue(text) {
+        const message = String(text || '')
+            .trim()
+            .slice(0, 1000);
+        if (!message) return false;
+        this.logEvent('a11y_issue_reported', { message, active_id: this.activeId, url: location.href });
+        this.announce(this.t('issueThanks'));
+        return true;
+    }
+
+    openHelp() {
+        const dialog = this.shadowRoot.getElementById('help-dialog');
+        if (!dialog.open) dialog.showModal?.();
+        this.logEvent('help_opened');
+    }
+
+    renderSusForm() {
+        const form = this.shadowRoot.getElementById('sus-form');
+        form.textContent = '';
+        for (let i = 1; i <= 10; i += 1) {
+            const fieldset = document.createElement('fieldset');
+            const legend = document.createElement('legend');
+            legend.textContent = `${i}. ${this.t(`susQ${i}`)}`;
+            fieldset.appendChild(legend);
+            for (let v = 1; v <= 5; v += 1) {
+                const label = document.createElement('label');
+                const input = document.createElement('input');
+                input.type = 'radio';
+                input.name = `sus${i}`;
+                input.value = String(v);
+                input.required = true;
+                label.append(input, ` ${v}`);
+                fieldset.appendChild(label);
+            }
+            form.appendChild(fieldset);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'row';
+        const submit = document.createElement('button');
+        submit.type = 'submit';
+        submit.value = 'submit';
+        submit.textContent = this.t('send');
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.textContent = this.t('close');
+        cancel.addEventListener('click', () => this.shadowRoot.getElementById('sus-dialog').close());
+        actions.append(submit, cancel);
+        form.appendChild(actions);
+    }
+
+    openSus() {
+        this.susShown = true;
+        this.renderSusForm();
+        const dialog = this.shadowRoot.getElementById('sus-dialog');
+        if (!dialog.open) dialog.showModal?.();
+        this.logEvent('sus_opened');
+    }
+
+    onSusSubmit(event) {
+        const form = event.target;
+        const answers = Array.from({ length: 10 }, (_, i) =>
+            Number(form.querySelector(`input[name="sus${i + 1}"]:checked`)?.value),
+        );
+        const score = susScore(answers);
+        if (score === null) {
+            event.preventDefault();
+            return;
+        }
+        this.logEvent('sus_submitted', { score, answers });
+        this.announce(this.t('susThanks'));
+    }
+
     // populate the voice picker from the installed system voices.
     populateVoices() {
         const select = this.shadowRoot.getElementById('voice-select');
@@ -1679,6 +2165,7 @@ class MathReadAloudPlayer extends HTMLElement {
         const chunk = ctx.chunks[ctx.index];
         const utterance = new SpeechSynthesisUtterance(chunk);
         utterance.lang = ctx.lang;
+        this.applyVoiceParams(utterance);
         if (ctx.voice) utterance.voice = ctx.voice;
 
         // the watchdog scales with the text instead of a flat 10s, so a long matrix or a verbose reading is.
@@ -1848,12 +2335,17 @@ class MathReadAloudPlayer extends HTMLElement {
             }
         }
 
+        // the standard MathML alttext is the next fallback tier.
+        if (!spokenText || !spokenText.trim()) {
+            spokenText = mathElement.getAttribute('alttext') || '';
+        }
         // never fail silently.
         if (!spokenText || !spokenText.trim()) {
             spokenText = this.literalMathReading(mathElement);
             this.announce(this.t('mathReaderUnavailable', { id: segment.id }));
             this.logEvent('math_degraded', { id: segment.id, reason: 'mathcat_failed' });
         }
+        this.describeMath(mathElement, spokenText);
 
         if (this.ttsEngine === 'browser') {
             // pick the voice explicitly.
@@ -1888,8 +2380,81 @@ class MathReadAloudPlayer extends HTMLElement {
         }
     }
 
+    // screen readers hear the same verbalization as the TTS through aria-describedby.
+    describeMath(mathElement, text) {
+        const spoken = String(text || '').trim();
+        if (!mathElement?.id || !spoken) return;
+        const descId = `readaloud-desc-${mathElement.id}`;
+        let desc = this.querySelector(`#${CSS.escape(descId)}`);
+        if (!desc) {
+            desc = document.createElement('span');
+            desc.id = descId;
+            desc.className = 'readaloud-desc';
+            mathElement.after(desc);
+        }
+        desc.textContent = spoken;
+        const existing = (mathElement.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        if (!existing.includes(descId)) mathElement.setAttribute('aria-describedby', [...existing, descId].join(' '));
+    }
+
+    describeAllMath() {
+        this.segments
+            .filter((s) => s.type === 'math')
+            .forEach((segment) => {
+                const element = this.findById(segment.id);
+                if (!element) return;
+                let text = segment.speech_text || '';
+                if (!text && this.mathcatReady && element.localName === 'math') {
+                    const lang = (element.closest('[lang]')?.getAttribute('lang') || 'en').toLowerCase().split('-')[0];
+                    try {
+                        if (lang === 'ar' && !this.arabicRules) {
+                            text = mathmlToArabicSpeech(element.outerHTML);
+                        } else {
+                            this.useMathcatLanguage(lang);
+                            text = mathmlToSpeech(element.outerHTML);
+                        }
+                    } catch (error) {
+                        text = '';
+                    }
+                }
+                this.describeMath(element, text || element.getAttribute('alttext'));
+            });
+    }
+
+    get bookmarkKey() {
+        return `readaloud:bookmark:${location.pathname}:${this.getAttribute('marked-stream-src') || ''}`;
+    }
+
+    resumeBookmark() {
+        const id = this.storageGet(this.bookmarkKey);
+        if (!id || !this.segments.some((s) => s.id === id)) {
+            this.announce(this.t('noBookmark'));
+            return false;
+        }
+        this.logEvent('bookmark_resumed', { id });
+        this.seekTo(id);
+        return true;
+    }
+
+    nextEquation(direction) {
+        let index = this.currentSegmentIndex();
+        if (index === -1) index = this.segments.findIndex((s) => s.id === this.activeId);
+        const order =
+            direction > 0 ? this.segments.slice(index + 1) : this.segments.slice(0, Math.max(index, 0)).reverse();
+        const target = order.find((s) => s.type === 'math');
+        if (!target) {
+            this.announce(this.t('noMoreEquations'));
+            return;
+        }
+        this.seekTo(target.id);
+    }
+
+    get scrollBehavior() {
+        return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    }
+
     setupInteractions() {
-        const interactiveElements = Array.from(this.querySelectorAll('[id]'));
+        const interactiveElements = Array.from(this.querySelectorAll('[id]:not(.readaloud-desc)'));
         this.interactiveElements = interactiveElements;
 
         interactiveElements.forEach((element, index) => {
@@ -1995,6 +2560,31 @@ class MathReadAloudPlayer extends HTMLElement {
         }
         if (key === 'Escape') {
             this.closeSettings();
+            return;
+        }
+        if (key === '?' || (code === 'Slash' && event.shiftKey)) {
+            event.preventDefault();
+            this.openHelp();
+            return;
+        }
+        if (code === 'KeyN') {
+            event.preventDefault();
+            this.nextEquation(event.shiftKey ? -1 : 1);
+            return;
+        }
+        if (code === 'KeyE') {
+            event.preventDefault();
+            this.setMathOnly(!this.mathOnly);
+            return;
+        }
+        if (code === 'KeyO') {
+            event.preventDefault();
+            this.setFocusMode(!this.focusMode);
+            return;
+        }
+        if (code === 'KeyB') {
+            event.preventDefault();
+            this.resumeBookmark();
             return;
         }
         if (code === 'KeyR') {

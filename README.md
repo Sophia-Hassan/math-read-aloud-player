@@ -150,6 +150,11 @@ Every shortcut uses a physical key position or a navigation key, so it works the
 | `C`                          | Toggle high contrast                                 |
 | `S`                          | Open or close the settings panel                     |
 | `F`                          | Collapse or expand the player                        |
+| `N` / `Shift` + `N`          | Next / previous equation                             |
+| `E`                          | Read equations only (on/off)                         |
+| `O`                          | Focus mode: dim everything but the current block     |
+| `B`                          | Resume from the last position read on this page      |
+| `?`                          | Open the keyboard shortcut help dialog               |
 | `Escape`                     | Close the settings panel                             |
 | `Enter` / `Space` on a block | Play from that block                                 |
 | `↑` `↓` `←` `→` on a block   | Move focus between blocks                            |
@@ -186,6 +191,7 @@ blocks through a roving tabindex. The active block carries `aria-current="true"`
 | `analytics`                           | `off` disables every analytics sink.                             |
 | `analytics-endpoint`                  | URL that receives one JSON POST per event.                       |
 | `moss-manifest-src`, `moss-codec-src` | Experimental neural engine assets.                               |
+| `sus`                                 | `end` shows the SUS questionnaire once the document is finished. |
 
 `<source slot="audio" src="…" label="…">` children offer several narrations; the first is
 the default. `audio-src`, `marked-stream-src` and `build-version` are observed, so changing
@@ -197,6 +203,35 @@ them at runtime reloads the player.
 `detail = { name, properties }`. Names: `PLAY_START`, `PAUSE`, `SEEK`, `MATH_REPLAY`,
 `PARAM_CHANGE` (with `param` and `value`), plus `state_changed`, `stream_*` and `math_*`.
 Every event carries the full adjustment snapshot.
+
+Research events: `first_adjustment` (once, with `ms_to_first_adjustment` and
+`ms_after_first_play`), `profile_switched`, `profile_saved`, `profile_reset`,
+`a11y_issue_reported` (`message`, `active_id`), `sus_opened`, `sus_submitted` (`score`
+0–100 and the ten `answers`), `help_opened` and `bookmark_resumed`. The snapshot carries
+`adjustment_count`, `replay_count`, `profile` and `ms_since_load`.
+
+## Accessibility features
+
+- **Math speech:** verbosity, ClearSpeak/SimpleSpeak, capital letters, pause length,
+  literal vs. intent reading, plus speed, pitch and volume for every utterance.
+- **Read equations only** (`E`) skips text blocks in TTS mode and jumps the recording to
+  the next equation in audio mode. `N` / `Shift+N` move between equations.
+- **Highlight style:** coloured background, underline or bold, so the highlight does not
+  rely on colour alone (WCAG 1.4.1). **Highlight unit:** block, sentence or word; sentence
+  and word use the CSS Custom Highlight API in TTS mode and need no DOM changes.
+- **Focus mode** (`O`) dims every block except the one being read.
+- **Profiles:** Default, Exam, Skim, Deep reading and Equations only, plus named profiles
+  saved to `localStorage` (`readaloud:profiles`). Reset returns to the defaults.
+- **Screen readers:** each equation gets `aria-describedby` pointing at a hidden element
+  that holds the same verbalization the TTS speaks (authored `speech_text`, then MathCAT,
+  then the MathML `alttext` attribute).
+- **Bookmark:** the last block read is stored per page; `B` resumes there.
+- **Feedback:** the settings panel can report an accessibility problem and open the
+  ten-item System Usability Scale; both arrive as events.
+- `prefers-reduced-motion` turns off smooth scrolling and transitions.
+
+See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) for the WCAG 2.1 AA conformance table
+and the assistive-technology test matrix.
 
 ## Marked stream
 

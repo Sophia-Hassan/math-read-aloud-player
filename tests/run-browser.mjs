@@ -70,6 +70,7 @@ const pages = [
     '/tests/bundle.integration.html',
     '/tests/index.integration.html',
     '/tests/layout.integration.html',
+    '/tests/a11y.integration.html',
 ];
 let failed = false;
 let totalPasses = 0;

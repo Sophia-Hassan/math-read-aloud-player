@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Accessibility features integration</title>
+        <script>
+            localStorage.clear();
+        </script>
+        <script type="module" src="/player-component.js"></script>
+    </head>
+    <body>
+        <math-read-aloud-player narration="tts" lang="en" marked-stream-src="/tests/a11y-stream.json">
+            <p id="p1">Intro paragraph.</p>
+            <math id="m1" display="block"
+                ><msup><mi>x</mi><mn>2</mn></msup
+                ><mo>+</mo><mn>1</mn></math
+            >
+            <p id="p2">Middle paragraph.</p>
+            <math id="m2" display="block" alttext="a plus b"><mi>a</mi><mo>+</mo><mi>b</mi></math>
+            <p id="p3">First sentence. Second sentence here! Third</p>
+        </math-read-aloud-player>
+        <pre id="result"></pre>
+        <script type="module">
+            const out = [];
+            const ok = (name, cond, extra) =>
+                out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra !== undefined ? ' :: ' + extra : ''}`);
+            const wait = async (predicate, timeout = 20000) => {
+                const started = Date.now();
+                while (Date.now() - started < timeout) {
+                    if (predicate()) return true;
+                    await new Promise((r) => setTimeout(r, 50));
+                }
+                return false;
+            };
+            const events = [];
+            document.addEventListener('readaloud:event', (e) => events.push(e.detail));
+            const named = (name) => events.filter((e) => e.name === name);
+            const stop = () => {
+                el.ttsGeneration += 1;
+                window.speechSynthesis?.cancel();
+                el.setState('IDLE');
+            };
+
+            const el = document.querySelector('math-read-aloud-player');
+            await wait(() => el.segments?.length === 5 && el.interactiveElements);
+            const sr = el.shadowRoot;
+            const $ = (id) => sr.getElementById(id);
+
+            const m1 = document.getElementById('m1');
+            const m2 = document.getElementById('m2');
+            const d1 = document.getElementById(m1.getAttribute('aria-describedby') || 'none');
+            ok('m1 described by speech_text', d1?.textContent === 'x squared plus one', d1?.textContent);
+            const d2 = document.getElementById(m2.getAttribute('aria-describedby') || 'none');
+            ok('m2 described by alttext', d2?.textContent === 'a plus b', d2?.textContent);
+            ok('description is not focusable', !el.interactiveElements.includes(d1));
+            ok('description visually hidden', d1 && getComputedStyle(d1).display === 'none');
+
+            [
+                'pitch-slider',
+                'math-only-toggle',
+                'focus-mode-toggle',
+                'highlight-style-select',
+                'granularity-select',
+                'profile-select',
+                'issue-text',
+                'help-dialog',
+                'sus-dialog',
+            ].forEach((id) => ok(`control ${id} exists`, !!$(id)));
+
+            const pitch = $('pitch-slider');
+            pitch.value = '1.5';
+            pitch.dispatchEvent(new Event('input'));
+            ok('pitch stored', el.pitch === 1.5, el.pitch);
+            ok('first adjustment logged once', named('first_adjustment').length === 1);
+            ok(
+                'first adjustment has timing',
+                typeof named('first_adjustment')[0]?.properties.ms_to_first_adjustment === 'number',
+            );
+            pitch.value = '1.2';
+            pitch.dispatchEvent(new Event('input'));
+            ok('still one first adjustment', named('first_adjustment').length === 1);
+            ok(
+                'adjustment counter',
+                named('PARAM_CHANGE').at(-1)?.properties.adjustment_count === 2,
+                JSON.stringify(named('PARAM_CHANGE').map((e) => [e.properties.param, e.properties.adjustment_count])),
+            );
+
+            el.currentSpeed = 1.25;
+            el.volume = 0.5;
+            const fake = {};
+            el.applyVoiceParams(fake);
+            ok(
+                'utterance gets rate, pitch, volume',
+                fake.rate === 1.25 && fake.pitch === 1.2 && fake.volume === 0.5,
+                JSON.stringify(fake),
+            );
+            el.currentSpeed = 1;
+            el.volume = 1;
+
+            el.setMathOnly(true);
+            el.setState('PLAYING');
+            el.speakTtsSegment(0);
+            ok('math-only skips text', el.activeId === 'm1', el.activeId);
+            stop();
+            el.setMathOnly(false);
+
+            el.ttsCursor = 0;
+            el.nextEquation(1);
+            ok('N jumps to first equation', el.activeId === 'm1', el.activeId);
+            el.nextEquation(1);
+            ok('N jumps to next equation', el.activeId === 'm2', el.activeId);
+            el.nextEquation(-1);
+            ok('Shift+N jumps back', el.activeId === 'm1', el.activeId);
+            stop();
+
+            const style = $('highlight-style-select');
+            style.value = 'underline';
+            style.dispatchEvent(new Event('change'));
+            ok('underline class', el.classList.contains('hl-underline'));
+            el.updateHighlight('p1');
+            const span = document.querySelector('#p1 .highlight-text');
+            ok('underline is non-colour', getComputedStyle(span).textDecorationLine.includes('underline'));
+            style.value = 'bold';
+            style.dispatchEvent(new Event('change'));
+            ok('bold is non-colour', Number(getComputedStyle(span).fontWeight) >= 700);
+            style.value = 'background';
+            style.dispatchEvent(new Event('change'));
+            ok('background restores', !el.classList.contains('hl-bold') && !el.classList.contains('hl-underline'));
+
+            el.setFocusMode(true);
+            ok('focus class', el.classList.contains('focus-mode'));
+            await new Promise((r) => setTimeout(r, 500));
+            ok('other block dimmed', getComputedStyle(document.getElementById('p2')).opacity === '0.35');
+            ok('current block not dimmed', getComputedStyle(document.getElementById('p1')).opacity === '1');
+            el.setFocusMode(false);
+            ok('bookmark saved', localStorage.getItem(el.bookmarkKey) === 'p1');
+
+            const gran = $('granularity-select');
+            gran.value = 'sentence';
+            gran.dispatchEvent(new Event('change'));
+            ok('sub highlight class', el.classList.contains('hl-sub'));
+            const p3 = document.getElementById('p3');
+            el.setState('PLAYING');
+            el.updateHighlight('p3');
+            const pending = el.speakTtsText(p3.textContent, p3);
+            ok('first sentence highlighted', el.subHighlightText === 'First sentence.', el.subHighlightText);
+            ok('highlight registered', !!CSS.highlights?.has('readaloud-sub'));
+            ok('paragraph DOM untouched', p3.querySelectorAll('span').length <= 1);
+            stop();
+            await Promise.race([pending, new Promise((r) => setTimeout(r, 2000))]);
+            el.clearSubHighlight();
+            gran.value = 'block';
+            gran.dispatchEvent(new Event('change'));
+            ok('block clears sub class', !el.classList.contains('hl-sub'));
+
+            ok('builtin profiles listed', $('profile-select').options.length >= 5, $('profile-select').options.length);
+            el.applyNamedProfile('exam');
+            ok('exam profile applied', el.verbosity === 'Verbose' && el.currentSpeed === 0.75);
+            ok('controls follow profile', $('verbosity-select').value === 'Verbose');
+            ok('profile_switched logged', named('profile_switched').at(-1)?.properties.profile === 'exam');
+            ok('saving builtin name refused', el.saveNamedProfile('exam') === false);
+            ok('custom profile saved', el.saveNamedProfile('My set') === true);
+            ok('custom profile stored', 'My set' in JSON.parse(localStorage.getItem('readaloud:profiles')));
+            ok(
+                'custom profile listed',
+                [...$('profile-select').options].some((o) => o.value === 'My set'),
+            );
+            el.resetProfile();
+            ok(
+                'reset restores defaults',
+                el.verbosity === 'Medium' && el.mathOnly === false && el.profileName === 'default',
+            );
+
+            ok('empty issue ignored', el.reportIssue('  ') === false);
+            ok('issue reported', el.reportIssue('Highlight hard to see') === true);
+            ok('issue event', named('a11y_issue_reported').at(-1)?.properties.message === 'Highlight hard to see');
+
+            el.openSus();
+            const sus = $('sus-dialog');
+            ok('SUS dialog open', sus.open);
+            ok('ten SUS items', sus.querySelectorAll('fieldset').length === 10);
+            for (let i = 1; i <= 10; i += 1) {
+                sus.querySelector(`input[name="sus${i}"][value="${i % 2 ? 4 : 2}"]`).checked = true;
+            }
+            $('sus-form').requestSubmit(sus.querySelector('button[type="submit"]'));
+            ok('SUS score logged', named('sus_submitted').at(-1)?.properties.score === 75);
+            ok('SUS dialog closed', !sus.open);
+
+            const press = (init) =>
+                el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+            press({ key: '?', code: 'Slash', shiftKey: true });
+            ok('? opens help', $('help-dialog').open);
+            $('help-dialog').close();
+            press({ key: 'e', code: 'KeyE' });
+            ok('E toggles math-only', el.mathOnly === true);
+            press({ key: 'e', code: 'KeyE' });
+            press({ key: 'o', code: 'KeyO' });
+            ok('O toggles focus mode', el.focusMode === true);
+            press({ key: 'o', code: 'KeyO' });
+            localStorage.setItem(el.bookmarkKey, 'p2');
+            press({ key: 'b', code: 'KeyB' });
+            ok('B resumes bookmark', el.activeId === 'p2', el.activeId);
+            stop();
+
+            el.setAttribute('lang', 'ar');
+            ok('arabic profile labels', $('profile-select').options[0].textContent === 'الافتراضي');
+            el.setAttribute('lang', 'en');
+
+            document.getElementById('result').textContent = out.join('\n');
+            document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';
+        </script>
+    </body>
+</html>

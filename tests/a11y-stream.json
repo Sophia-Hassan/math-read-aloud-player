@@ -1,0 +1,14 @@
+{
+    "version": "1.0",
+    "metadata": {
+        "title": "Accessibility features fixture",
+        "narration": "tts"
+    },
+    "segments": [
+        { "id": "p1", "type": "text", "start": 0.0, "end": 3.0 },
+        { "id": "m1", "type": "math", "start": 3.0, "end": 6.0, "speech_text": "x squared plus one" },
+        { "id": "p2", "type": "text", "start": 6.0, "end": 9.0 },
+        { "id": "m2", "type": "math", "start": 9.0, "end": 12.0 },
+        { "id": "p3", "type": "text", "start": 12.0, "end": 15.0 }
+    ]
+}

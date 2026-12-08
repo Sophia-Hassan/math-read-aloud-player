@@ -13,6 +13,8 @@ export const DEFAULT_PROFILE = {
     highlightStyle: 'background',
     highlightGranularity: 'block',
     focusMode: false,
+    shortcutsEnabled: true,
+    structurePreview: false,
 };
 
 export const BUILTIN_PROFILES = {
@@ -27,6 +29,52 @@ export function resolveProfile(name, saved = {}) {
     const overrides = BUILTIN_PROFILES[name] ?? saved[name];
     if (!overrides) return null;
     return { ...DEFAULT_PROFILE, ...overrides };
+}
+
+// perception-based presets, distinct from the task-based profiles above.
+export const DISABILITY_PRESETS = {
+    blindness: { verbosity: 'Verbose', speechStyle: 'ClearSpeak', pauseLength: 0.8, capitalLetters: 'word' },
+    lowVision: { verbosity: 'Terse', speechStyle: 'ClearSpeak', pauseLength: 0.4, capitalLetters: 'none' },
+    learning: { verbosity: 'Medium', speechStyle: 'SimpleSpeak', pauseLength: 0.6, capitalLetters: 'none' },
+};
+
+export function resolvePreset(name) {
+    const overrides = DISABILITY_PRESETS[name];
+    if (!overrides) return null;
+    return { ...DEFAULT_PROFILE, ...overrides };
+}
+
+const STRUCTURE_NAMES = {
+    mfrac: 'fraction',
+    msqrt: 'square root',
+    mroot: 'root',
+    msup: 'power',
+    msub: 'subscript',
+    msubsup: 'subscript and power',
+    mtable: 'matrix',
+    munderover: 'sum or integral with limits',
+    mover: 'accented expression',
+    munder: 'labelled expression',
+    mfenced: 'bracketed expression',
+    menclose: 'enclosed expression',
+};
+
+// a short structural summary, so a reader gets the "glance" before the full reading.
+export function describeStructure(mathElement) {
+    if (!mathElement) return '';
+    const found = [];
+    const walk = (node, depth) => {
+        if (depth > 2) return;
+        for (const child of node.children || []) {
+            const name = STRUCTURE_NAMES[child.tagName?.toLowerCase()];
+            if (name) found.push(name);
+            walk(child, depth + 1);
+        }
+    };
+    walk(mathElement, 0);
+    const unique = [...new Set(found)];
+    if (!unique.length) return '';
+    return `Structure: ${unique.slice(0, 4).join(', ')}.`;
 }
 
 export const SUS_ITEMS = [

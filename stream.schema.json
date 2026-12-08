@@ -51,6 +51,10 @@
                     "speech_text": {
                         "type": ["string", "null"],
                         "description": "Authored verbalization. When null or absent, MathCAT generates it from the MathML in the DOM."
+                    },
+                    "intent": {
+                        "type": ["string", "null"],
+                        "description": "Optional author intent, passed to MathCAT as the MathML intent attribute. speech_text wins when both are present."
                     }
                 }
             }

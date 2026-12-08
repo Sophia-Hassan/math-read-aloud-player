@@ -15,6 +15,8 @@ import { applyTranslations, direction, resolveLang, translate } from './i18n.js'
 import {
     BUILTIN_PROFILES,
     buildTextMap,
+    describeStructure,
+    resolvePreset,
     resolveProfile,
     sentenceSpans,
     susScore,
@@ -43,6 +45,8 @@ const PROFILE_KEYS = [
     'highlightStyle',
     'highlightGranularity',
     'focusMode',
+    'shortcutsEnabled',
+    'structurePreview',
     'profileName',
 ];
 const ARABIC_RULE_FILES = [
@@ -116,6 +120,10 @@ class MathReadAloudPlayer extends HTMLElement {
         this.highlightStyle = 'background';
         this.highlightGranularity = 'block';
         this.focusMode = false;
+        this.shortcutsEnabled = true;
+        this.structurePreview = false;
+        this.presetName = 'none';
+        this.eventLog = [];
         this.profileName = 'default';
         // research telemetry: when the page loaded, first play, first adjustment, counters.
         this.loadedAt = Date.now();
@@ -401,6 +409,17 @@ class MathReadAloudPlayer extends HTMLElement {
                 @media (prefers-reduced-motion: reduce) {
                     :host *, :host *::before, :host *::after { transition: none !important; animation: none !important; }
                 }
+                @media (prefers-contrast: more) {
+                    .player-bar { border-color: #000 !important; }
+                    .player-bar button { border-color: #000 !important; }
+                    .settings-panel { border-color: #000 !important; }
+                }
+                @media (prefers-color-scheme: dark) {
+                    .settings-panel { background: #1b1b1b; color: #f2f2f2; }
+                    .settings-panel fieldset { border-color: #666; }
+                    dialog.ra-dialog { background: #1b1b1b; color: #f2f2f2; border-color: #888; }
+                    dialog.ra-dialog td, dialog.ra-dialog th { border-bottom-color: #444; }
+                }
             </style>
 
             <div class="player-bar" id="player-bar" role="toolbar" aria-label="Audio Player Controls" aria-controls="player-content">
@@ -538,10 +557,20 @@ class MathReadAloudPlayer extends HTMLElement {
                         <option value="word" data-i18n="granWord">Word</option>
                     </select>
                     <p data-i18n="granularityHint">Sentence and word highlighting work with browser speech.</p>
+                    <label><input type="checkbox" id="shortcuts-toggle" checked> <span data-i18n="shortcutsEnabled">Single-key shortcuts</span></label>
+                    <p data-i18n="shortcutsHint">Turn off to stop single keys like E or M from acting while you type elsewhere on the page.</p>
+                    <label><input type="checkbox" id="structure-preview-toggle"> <span data-i18n="structurePreview">Announce structure before reading</span></label>
                 </fieldset>
 
                 <fieldset id="profile-group">
                     <legend data-i18n="profiles">Profiles</legend>
+                    <label for="preset-select" data-i18n="preset">Disability preset</label>
+                    <select id="preset-select">
+                        <option value="none" data-i18n="presetNone">No preset</option>
+                        <option value="blindness" data-i18n="presetBlindness">Blindness</option>
+                        <option value="lowVision" data-i18n="presetLowVision">Low vision</option>
+                        <option value="learning" data-i18n="presetLearning">Learning disability</option>
+                    </select>
                     <label for="profile-select" data-i18n="profile">Profile</label>
                     <select id="profile-select"></select>
                     <label for="profile-name" data-i18n="saveProfileAs">Save current settings as</label>
@@ -561,6 +590,7 @@ class MathReadAloudPlayer extends HTMLElement {
                     <button type="button" id="report-issue-btn" class="reset-btn" data-i18n="send">Send</button>
                     <button type="button" id="open-sus-btn" class="reset-btn" data-i18n="rateUsability">Rate this player (SUS)</button>
                     <button type="button" id="open-help-btn" class="reset-btn" data-i18n="keyboardHelp">Keyboard shortcuts (?)</button>
+                    <button type="button" id="export-session-btn" class="reset-btn" data-i18n="exportSession">Download session log</button>
                 </fieldset>
             </div>
 
@@ -1305,6 +1335,9 @@ class MathReadAloudPlayer extends HTMLElement {
         };
         check('math-only-toggle', this.mathOnly);
         check('focus-mode-toggle', this.focusMode);
+        check('shortcuts-toggle', this.shortcutsEnabled);
+        check('structure-preview-toggle', this.structurePreview);
+        setValue('preset-select', this.presetName ?? 'none');
         this.renderProfileOptions();
         this.applyReadingClasses();
     }
@@ -1356,6 +1389,25 @@ class MathReadAloudPlayer extends HTMLElement {
         this.saveProfile();
         this.announce(this.t('profileApplied', { name: name in BUILTIN_PROFILES ? this.t(`profile_${name}`) : name }));
         this.logEvent('profile_switched', { profile: name });
+        return true;
+    }
+
+    // perception-based preset, kept separate from the user's named profiles.
+    applyPreset(name) {
+        if (name === 'none') {
+            this.presetName = 'none';
+            this.logEvent('preset_switched', { preset: 'none' });
+            return true;
+        }
+        const resolved = resolvePreset(name);
+        if (!resolved) return false;
+        Object.assign(this, resolved);
+        this.presetName = name;
+        this.applyProfileToControls();
+        this.applyMathcatPreferences();
+        this.saveProfile();
+        this.announce(this.t('presetApplied', { name: this.t(`preset_${name}`) }));
+        this.logEvent('preset_switched', { preset: name });
         return true;
     }
 
@@ -1416,6 +1468,9 @@ class MathReadAloudPlayer extends HTMLElement {
     // events are published as a DOM CustomEvent so any host can subscribe.
     logEvent(action, data = {}) {
         const payload = { ...this.getProfileSnapshot(), ...data };
+        // kept in memory so a session can be exported without a backend.
+        this.eventLog.push({ name: action, properties: payload, ts: Date.now() });
+        if (this.eventLog.length > 2000) this.eventLog.shift();
         console.log(`[ANALYTICS] ${action}`, payload);
         this.dispatchEvent(
             new CustomEvent('readaloud:event', {
@@ -1979,6 +2034,16 @@ class MathReadAloudPlayer extends HTMLElement {
         });
         $('math-only-toggle').addEventListener('change', (e) => this.setMathOnly(e.target.checked));
         $('focus-mode-toggle').addEventListener('change', (e) => this.setFocusMode(e.target.checked));
+        $('shortcuts-toggle').addEventListener('change', (e) => {
+            this.shortcutsEnabled = e.target.checked;
+            this.logParam('shortcuts_enabled', this.shortcutsEnabled);
+        });
+        $('structure-preview-toggle').addEventListener('change', (e) => {
+            this.structurePreview = e.target.checked;
+            this.logParam('structure_preview', this.structurePreview);
+        });
+        $('preset-select').addEventListener('change', (e) => this.applyPreset(e.target.value));
+        $('export-session-btn').addEventListener('click', () => this.exportSession());
         $('highlight-style-select').addEventListener('change', (e) => {
             this.highlightStyle = e.target.value;
             this.applyReadingClasses();
@@ -2086,8 +2151,48 @@ class MathReadAloudPlayer extends HTMLElement {
             event.preventDefault();
             return;
         }
-        this.logEvent('sus_submitted', { score, answers });
+        this.logEvent('sus_submitted', { score, answers, condition: this.currentCondition() });
         this.announce(this.t('susThanks'));
+    }
+
+    // the comparison arm a SUS score belongs to, so audio and TTS can be reported apart.
+    currentCondition() {
+        return `${this.getAttribute('narration') || 'audio'}:${this.profileName}`;
+    }
+
+    // a JSON download of the session, with no personal data.
+    exportSession() {
+        const session = {
+            exported_at: new Date().toISOString(),
+            url: location.href,
+            condition: this.currentCondition(),
+            profile: this.getProfileSnapshot(),
+            events: this.eventLog,
+        };
+        this.logEvent('session_exported', { events: this.eventLog.length });
+        const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `readaloud-session-${Date.now()}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        this.announce(this.t('sessionExported', { count: this.eventLog.length }));
+        return session;
+    }
+
+    // public API so a host page can drive the player without touching the DOM.
+    getState() {
+        return {
+            state: this.state,
+            active_id: this.activeId,
+            segments: this.segments.length,
+            condition: this.currentCondition(),
+            profile: this.getProfileSnapshot(),
+        };
+    }
+
+    applyProfile(name) {
+        return this.applyNamedProfile(name);
     }
 
     // populate the voice picker from the installed system voices.
@@ -2307,6 +2412,12 @@ class MathReadAloudPlayer extends HTMLElement {
         const baseLang = lang.split('-')[0];
 
         const mathMLString = mathElement.outerHTML;
+        // FR-7.1: an authored intent goes to MathCAT on a copy, so the live MathML tree is untouched.
+        let speechMathML = mathMLString;
+        if (segment.intent && !segment.speech_text) {
+            const intent = String(segment.intent).replace(/"/g, '&quot;');
+            speechMathML = mathMLString.replace(/^<math\b/i, `<math intent="${intent}"`);
+        }
 
         // the wasm may still be downloading on the first math segment.
         if (!this.mathcatReady) {
@@ -2329,7 +2440,10 @@ class MathReadAloudPlayer extends HTMLElement {
             try {
                 // MathCAT keeps a single active rule language, so it must be switched to the segment's language before converting.
                 this.useMathcatLanguage(baseLang);
-                spokenText = mathmlToSpeech(mathMLString);
+                spokenText = mathmlToSpeech(speechMathML);
+                if (segment.intent && !segment.speech_text) {
+                    this.logEvent('math_speech_source', { id: segment.id, source: 'intent' });
+                }
             } catch (error) {
                 console.error('MathCAT speech conversion failed:', error);
             }
@@ -2346,6 +2460,16 @@ class MathReadAloudPlayer extends HTMLElement {
             this.logEvent('math_degraded', { id: segment.id, reason: 'mathcat_failed' });
         }
         this.describeMath(mathElement, spokenText);
+
+        // FR-6.2: a short structural glance before the detailed reading.
+        if (this.structurePreview) {
+            const preview = describeStructure(mathElement);
+            if (preview) {
+                this.logEvent('math_structure_preview', { id: segment.id, preview });
+                await this.speakUtterance(preview, mathElement);
+                if (this.mathSpeechToken !== speechToken) return;
+            }
+        }
 
         if (this.ttsEngine === 'browser') {
             // pick the voice explicitly.
@@ -2493,6 +2617,8 @@ class MathReadAloudPlayer extends HTMLElement {
         current.setAttribute('tabindex', '-1');
         target.setAttribute('tabindex', '0');
         target.focus();
+        // position in the document, since aria-posinset is not supported on role=button.
+        this.announce(this.t('blockPosition', { position: list.indexOf(target) + 1, total: list.length }));
     }
 
     // Space toggles playback and Shift+Arrow nudges the audio, as long as focus is not inside a form.
@@ -2502,6 +2628,8 @@ class MathReadAloudPlayer extends HTMLElement {
         if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
         if (target?.id && this.interactiveElements?.includes(target)) return;
         if (event.ctrlKey || event.metaKey || event.altKey) return;
+        // WCAG 2.1.4: single-key shortcuts must be switchable off. Escape still closes dialogs.
+        if (!this.shortcutsEnabled && event.key !== 'Escape') return;
 
         // physical key codes keep the shortcuts identical on every keyboard layout.
         const code = event.code;

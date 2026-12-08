@@ -63,6 +63,7 @@ export function validateStream(data) {
             start,
             end,
             speech_text: typeof raw.speech_text === 'string' ? raw.speech_text : null,
+            intent: typeof raw.intent === 'string' ? raw.intent : null,
         });
     });
     return { segments, metadata, errors, warnings };

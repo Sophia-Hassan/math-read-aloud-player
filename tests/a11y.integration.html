@@ -21,6 +21,7 @@
         </math-read-aloud-player>
         <pre id="result"></pre>
         <script type="module">
+            import { describeStructure } from '/a11y-features.js';
             const out = [];
             const ok = (name, cond, extra) =>
                 out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra !== undefined ? ' :: ' + extra : ''}`);
@@ -184,6 +185,11 @@
             }
             $('sus-form').requestSubmit(sus.querySelector('button[type="submit"]'));
             ok('SUS score logged', named('sus_submitted').at(-1)?.properties.score === 75);
+            ok(
+                'SUS tagged with condition',
+                named('sus_submitted').at(-1)?.properties.condition === 'tts:default',
+                named('sus_submitted').at(-1)?.properties.condition,
+            );
             ok('SUS dialog closed', !sus.open);
 
             const press = (init) =>
@@ -201,6 +207,64 @@
             press({ key: 'b', code: 'KeyB' });
             ok('B resumes bookmark', el.activeId === 'p2', el.activeId);
             stop();
+
+            // WCAG 2.1.4: the single-key shortcuts must be switchable off.
+            ok('shortcuts toggle present', !!$('shortcuts-toggle'));
+            ok('shortcuts on by default', el.shortcutsEnabled === true);
+            $('shortcuts-toggle').checked = false;
+            $('shortcuts-toggle').dispatchEvent(new Event('change'));
+            ok('shortcuts toggle off', el.shortcutsEnabled === false);
+            const before = el.mathOnly;
+            press({ key: 'e', code: 'KeyE' });
+            ok('E ignored when shortcuts off', el.mathOnly === before);
+            $('shortcuts-toggle').checked = true;
+            $('shortcuts-toggle').dispatchEvent(new Event('change'));
+            press({ key: 'e', code: 'KeyE' });
+            ok('E works again when shortcuts on', el.mathOnly === !before);
+            press({ key: 'e', code: 'KeyE' });
+
+            // position announcement on roving focus.
+            const blocks = el.interactiveElements;
+            blocks[0].focus();
+            el.moveRovingFocus(blocks, 0, 1, blocks[0]);
+            ok(
+                'position announced',
+                await wait(() => $('status').textContent.includes('2 of'), 2000),
+                $('status').textContent,
+            );
+
+            // session export and public API.
+            ok('export button present', !!$('export-session-btn'));
+            ok('event log buffered', el.eventLog.length > 0, el.eventLog.length);
+            const session = el.exportSession();
+            ok('session has events', Array.isArray(session.events) && session.events.length > 0);
+            ok('session has condition', session.condition === 'tts:default', session.condition);
+            ok('getState returns active id', el.getState().active_id === el.activeId);
+            ok('applyProfile is public', el.applyProfile('skim') === true && el.profileName === 'skim');
+            el.applyProfile('default');
+
+            // FR-6.1: perception-based presets, separate from named profiles.
+            ok('preset select present', !!$('preset-select'));
+            ok('applyPreset blindness', el.applyPreset('blindness') === true && el.verbosity === 'Verbose');
+            ok('preset logged', named('preset_switched').at(-1)?.properties.preset === 'blindness');
+            ok('preset keeps profile name', el.profileName === 'default', el.profileName);
+            el.applyPreset('none');
+
+            // FR-6.2: structure preview toggle and summary.
+            ok('structure preview toggle', !!$('structure-preview-toggle'));
+            ok('structure summary', describeStructure(el.querySelector('#m1')).startsWith('Structure:'));
+            el.structurePreview = true;
+            el.logParam('structure_preview', true);
+            el.structurePreview = false;
+
+            // NFR-7: the MathML subtree must survive initialisation and highlighting.
+            const mathNode = el.querySelector('#m1');
+            const tags = (node) => [...node.querySelectorAll('*')].map((n) => n.tagName).join(',');
+            const beforeTags = tags(mathNode);
+            el.seekTo('m1');
+            await wait(() => el.activeId === 'm1', 2000);
+            ok('NFR-7 math subtree intact', tags(mathNode) === beforeTags, tags(mathNode).length);
+            ok('NFR-7 no aria-hidden on math', !mathNode.querySelector('[aria-hidden="true"]'));
 
             el.setAttribute('lang', 'ar');
             ok('arabic profile labels', $('profile-select').options[0].textContent === 'الافتراضي');

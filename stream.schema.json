@@ -1,0 +1,59 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://github.com/Sophia-Hassan/math-read-aloud-player/stream.schema.json",
+    "title": "Marked stream",
+    "description": "Timeline that pairs DOM element ids with audio timestamps for the read-aloud player.",
+    "type": "object",
+    "required": ["segments"],
+    "additionalProperties": true,
+    "properties": {
+        "version": {
+            "type": "string",
+            "description": "Format version. The player understands \"1.0\".",
+            "default": "1.0"
+        },
+        "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+                "title": { "type": "string" },
+                "author": { "type": "string" },
+                "audio": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "src": { "type": "string", "minLength": 1 },
+                        "duration": { "type": "number", "exclusiveMinimum": 0 }
+                    }
+                }
+            }
+        },
+        "segments": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "required": ["id", "start", "end"],
+                "additionalProperties": true,
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Must match exactly one element id in the document."
+                    },
+                    "type": {
+                        "type": "string",
+                        "enum": ["text", "math"],
+                        "default": "text"
+                    },
+                    "start": { "type": "number", "minimum": 0 },
+                    "end": { "type": "number", "exclusiveMinimum": 0 },
+                    "speech_text": {
+                        "type": ["string", "null"],
+                        "description": "Authored verbalization. When null or absent, MathCAT generates it from the MathML in the DOM."
+                    }
+                }
+            }
+        }
+    }
+}

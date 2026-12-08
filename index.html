@@ -1,34 +1,269 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Prototype 3 - Web Component</title>
-    <script type="module" src="player-component.js"></script>
-</head>
-<body>
+    <head>
+        <meta charset="UTF-8" />
+        <title>Prototype 3 - Web Component</title>
+        <script>
+            !(function (t, e) {
+                var o, n, p, r;
+                e.__SV ||
+                    (window.posthog && window.posthog.__loaded) ||
+                    ((window.posthog = e),
+                    (e._i = []),
+                    (e.init = function (i, s, a) {
+                        function g(t, e) {
+                            var o = e.split('.');
+                            (2 == o.length && ((t = t[o[0]]), (e = o[1])),
+                                (t[e] = function () {
+                                    t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+                                }));
+                        }
+                        p ||
+                            (((p = t.createElement('script')).type = 'text/javascript'),
+                            (p.crossOrigin = 'anonymous'),
+                            (p.async = !0),
+                            (p.src =
+                                s.api_host.replace('.i.posthog.com', '-assets.i.posthog.com') + '/static/array.js'),
+                            (p.onerror = function () {
+                                p = null;
+                            }),
+                            (r = t.getElementsByTagName('script')[0]).parentNode.insertBefore(p, r));
+                        var u = e;
+                        for (
+                            void 0 !== a ? (u = e[a] = []) : (a = 'posthog'),
+                                u.people = u.people || [],
+                                Object.defineProperty(u, 'toString', {
+                                    configurable: !0,
+                                    enumerable: !0,
+                                    writable: !0,
+                                    value: function (t) {
+                                        var e = 'posthog';
+                                        return ('posthog' !== a && (e += '.' + a), t || (e += ' (stub)'), e);
+                                    },
+                                }),
+                                Object.defineProperty(u.people, 'toString', {
+                                    configurable: !0,
+                                    enumerable: !0,
+                                    writable: !0,
+                                    value: function () {
+                                        return u.toString(1) + '.people (stub)';
+                                    },
+                                }),
+                                o =
+                                    'Eh Rh Ph Oh Dh qh init yd bd dd fd Sd wc md xd ad Ed Ad Rd Pd Od Fd capture getExtension gr pd gd calculateEventProperties Dd register register_once register_for_session unregister unregister_for_session zd hd jd getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys onActiveMatchingSurveysChanged renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync Hd identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset Ud shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty qd Td createPersonProfile setInternalOrTestUser Bd Uh zh opt_in_capturing opt_out_capturing Hh has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_out_capturing $d debug kc Ds getPageViewId captureTraceFeedback captureTraceMetric rd'.split(
+                                        ' ',
+                                    ),
+                                n = 0;
+                            n < o.length;
+                            n++
+                        )
+                            g(u, o[n]);
+                        e._i.push([i, s, a]);
+                    }),
+                    (e.__SV = 1));
+            })(document, window.posthog || []);
+            posthog.init('phc_AwuyPsPKE9H887ggu9Ak2FAuKVQ42fNgcSC2isaG2Z8w', {
+                api_host: 'https://eu.i.posthog.com',
+                defaults: '2026-05-30',
+                person_profiles: 'identified_only',
+                // MODIFIED: capture stays gated until the user accepts in the consent banner.
+                consent_persistence: 'localStorage',
+            });
+            // MODIFIED: posthog-js reports "pending" consent as opted-in, so capture would
+            // start before the user chooses. Opt out only on a first visit; a stored choice
+            // (key __ph_opt_in_out_<token>) must not be overwritten here.
+            if (localStorage.getItem('__ph_opt_in_out_phc_AwuyPsPKE9H887ggu9Ak2FAuKVQ42fNgcSC2isaG2Z8w') === null) {
+                posthog.opt_out_capturing();
+            }
+        </script>
+        <script type="module" src="player-component.js"></script>
+        <script type="importmap">
+            {
+                "imports": {
+                    "phonon-tts": "https://cdn.jsdelivr.net/npm/phonon-tts@0.6.0/+esm"
+                }
+            }
+        </script>
+        <style>
+            #consent-banner {
+                position: fixed;
+                left: 16px;
+                right: 16px;
+                bottom: 16px;
+                z-index: 10000;
+                max-width: 560px;
+                margin: 0 auto;
+                padding: 16px 20px;
+                border-radius: 12px;
+                border: 1px solid #d0d0d0;
+                background: #fff;
+                color: #1a1a1a;
+                font:
+                    14px/1.5 system-ui,
+                    sans-serif;
+                box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+            }
+            #consent-banner[hidden],
+            #consent-banner[data-consent='settled'] {
+                display: none;
+            }
+            #consent-banner p {
+                margin: 0 0 8px;
+            }
+            #consent-banner .consent-actions {
+                display: flex;
+                gap: 8px;
+                margin-top: 12px;
+            }
+            #consent-banner button {
+                font: inherit;
+                padding: 8px 18px;
+                border-radius: 8px;
+                border: 1px solid #1a1a1a;
+                cursor: pointer;
+            }
+            #consent-accept {
+                background: #1a1a1a;
+                color: #fff;
+            }
+            #consent-decline {
+                background: transparent;
+                color: #1a1a1a;
+            }
+            #consent-banner button:focus-visible {
+                outline: 3px solid #005fcc;
+                outline-offset: 2px;
+            }
+            @media (prefers-color-scheme: dark) {
+                #consent-banner {
+                    background: #1e1e1e;
+                    color: #f0f0f0;
+                    border-color: #444;
+                }
+                #consent-banner button {
+                    border-color: #f0f0f0;
+                }
+                #consent-accept {
+                    background: #f0f0f0;
+                    color: #1a1a1a;
+                }
+                #consent-decline {
+                    color: #f0f0f0;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <math-read-aloud-player audio-src="audio.mp3" marked-stream-src="stream.json">
+            <!-- FR-4.2: several audio sources per element; the first is the default. -->
+            <source slot="audio" src="audio.mp3" label="Default narration" type="audio/mpeg" />
 
+            <article>
+                <h1>Quadratic Equations</h1>
+                <p id="p1">This is the first sentence. It will highlight first.</p>
 
-    <math-read-aloud-player 
-        audio-src="audio.mp3" 
-        marked-stream-src="stream.json">
-        
-        <article>
-            <h1>Quadratic Equations</h1>
-            <p id="p1">This is the first sentence. It will highlight first.</p>
-    
-            
-            <math id="m1" display="block">
-                <msup><mi>x</mi><mn>2</mn></msup>
-                <mo>+</mo>
-                <msup><mi>y</mi><mn>2</mn></msup>
-                <mo>=</mo>
-                <msup><mi>z</mi><mn>2</mn></msup>
-            </math>
+                <!-- English Math -->
+                <math id="m1" display="block" lang="en">
+                    <msup><mi>x</mi><mn>2</mn></msup>
+                    <mo>+</mo>
+                    <msup><mi>y</mi><mn>2</mn></msup>
+                    <mo>=</mo>
+                    <msup><mi>z</mi><mn>2</mn></msup>
+                </math>
 
-            <p id="p3">This is the third sentence. The audio will end here.</p>
-        </article>
+                <!-- Polish Math -->
+                <math id="m2" display="block" lang="pl">
+                    <msup><mi>x</mi><mn>2</mn></msup>
+                    <mo>+</mo>
+                    <msup><mi>y</mi><mn>2</mn></msup>
+                </math>
 
-    </math-read-aloud-player>
+                <!-- English Math (expanded square) -->
+                <math id="m3" display="block" lang="en">
+                    <msup>
+                        <mrow><mo>(</mo><mi>x</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow>
+                        <mn>2</mn>
+                    </msup>
+                    <mo>=</mo>
+                    <msup><mi>x</mi><mn>2</mn></msup>
+                    <mo>+</mo>
+                    <mn>2</mn><mi>x</mi>
+                    <mo>+</mo>
+                    <mn>1</mn>
+                </math>
 
-</body>
+                <p id="p3">This is the third sentence. The audio will end here.</p>
+
+                <!-- Arabic Math (RTL) -->
+                <div dir="rtl" lang="ar">
+                    <p id="p4">المعادلة التالية هي نظرية فيثاغورس:</p>
+
+                    <math id="m4" display="block" lang="ar" dir="rtl">
+                        <msup><mi>س</mi><mn>2</mn></msup>
+                        <mo>+</mo>
+                        <msup><mi>ص</mi><mn>2</mn></msup>
+                        <mo>=</mo>
+                        <msup><mi>ع</mi><mn>2</mn></msup>
+                    </math>
+                </div>
+            </article>
+        </math-read-aloud-player>
+
+        <div
+            id="consent-banner"
+            role="dialog"
+            aria-modal="false"
+            aria-labelledby="consent-title"
+            aria-describedby="consent-text"
+            data-consent="pending"
+        >
+            <p id="consent-title"><strong>Analytics cookies</strong></p>
+            <p id="consent-text">
+                We use PostHog to understand how the player is used (which controls and speech modes people try). No
+                personal data is collected.
+            </p>
+            <div class="consent-actions">
+                <button type="button" id="consent-accept">Accept</button>
+                <button type="button" id="consent-decline">Decline</button>
+            </div>
+        </div>
+
+        <script>
+            (function () {
+                var banner = document.getElementById('consent-banner');
+                var accept = document.getElementById('consent-accept');
+                var decline = document.getElementById('consent-decline');
+                var status = window.posthog.get_explicit_consent_status();
+
+                // A stored choice is honoured on reload: no banner, no repeat opt-in event.
+                // MODIFIED: the banner is hidden with an inline style because the `hidden`
+                // property and data attributes were not reliably applied on reload.
+                function setBannerVisible(visible) {
+                    banner.style.display = visible ? '' : 'none';
+                    banner.dataset.consent = visible ? 'pending' : 'settled';
+                }
+
+                setBannerVisible(!(status === 'granted' || status === 'denied'));
+
+                function close() {
+                    setBannerVisible(false);
+                    accept.removeEventListener('click', onAccept);
+                    decline.removeEventListener('click', onDecline);
+                }
+
+                function onAccept() {
+                    window.posthog.opt_in_capturing({ capture_properties: { $consent: 'accept' } });
+                    close();
+                }
+
+                function onDecline() {
+                    window.posthog.opt_out_capturing();
+                    close();
+                }
+
+                accept.addEventListener('click', onAccept);
+                decline.addEventListener('click', onDecline);
+            })();
+        </script>
+    </body>
 </html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>PENDING</title>
+        <script type="module" src="/dist/player-component.js"></script>
+    </head>
+    <body>
+        <math-read-aloud-player audio-src="/audio.mp3" marked-stream-src="/stream.json">
+            <article>
+                <p id="p1">First sentence.</p>
+                <math id="m1" display="block" lang="en"
+                    ><msup><mi>x</mi><mn>2</mn></msup></math
+                >
+            </article>
+        </math-read-aloud-player>
+        <pre id="result">running</pre>
+        <script type="module">
+            const out = [];
+            const ok = (name, cond, extra = '') =>
+                out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' :: ' + extra : ''}`);
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+            window.addEventListener('load', async () => {
+                await customElements.whenDefined('math-read-aloud-player');
+                const el = document.querySelector('math-read-aloud-player');
+                await wait(2500);
+                const sr = el.shadowRoot;
+
+                ok('bundle registers element', !!customElements.get('math-read-aloud-player'));
+                ok('bundle builds toolbar', !!sr.getElementById('player-bar'));
+                ok('bundle loads stream', el.segments.length === 7, String(el.segments.length));
+                ok('bundle defers MathCAT until math', el.mathcatReady === false);
+                await el.ensureMathCAT();
+                ok('bundle initialises MathCAT on demand', el.mathcatReady === true);
+                ok('bundle has collapse control', !!sr.getElementById('collapse-btn'));
+                ok('bundle has reset control', !!sr.getElementById('reset-profile-btn'));
+
+                sr.getElementById('collapse-btn').click();
+                await wait(50);
+                ok('bundle collapses', sr.getElementById('player-bar').classList.contains('collapsed'));
+
+                document.getElementById('result').textContent = out.join('\n');
+                document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';
+            });
+        </script>
+    </body>
+</html>

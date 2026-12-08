@@ -1,0 +1,59 @@
+# Arabic (MSA) MathCAT rules, derived from the German (de) rule set structure.
+---
+
+- name: laplacian
+  tag: laplacian
+  match: "count(*) <= 1"   # can be on ∇^2 or on enclosing mrow
+  replace:
+  - T: "مؤثر لابلاس"      # phrase('laplacian' of x)
+  - test:
+      if: "count(*) = 1"
+      then:
+      - test:
+          if: "$Verbosity!='Terse'"
+          then: [T: "من"]             # phrase(function 'of' one variable)
+      - test:
+          if: "not(IsNode(*[1], 'leaf'))"
+          then: [pause: short]
+      - x: "*[1]"
+
+
+- name: divergence
+  tag: divergence
+  match: "."
+  replace:
+  - test:
+      if: "$Verbosity='Verbose'"
+      then: [t: "التباعد"]      # phrase('divergence' from the mean)
+      else: [t: "تباعد"]      # phrase('divergence' from the mean)
+  - t: "من"      # phrase(systems 'of' linear equations)
+  - test:
+      if: "not(IsNode(*[1], 'leaf'))"
+      then: [pause: short]
+  - x: "*[1]"
+
+- name: curl
+  tag: curl
+  match: "count(*) = 1"
+  replace:
+  - T: "دوران"      # phrase(die 'Rotation' eines Feldes)
+  - test:
+      if: "$Verbosity!='Terse'"
+      then: [T: "من"]
+  - test:
+      if: "not(IsNode(*[1], 'leaf'))"
+      then: [pause: short]
+  - x: "*[1]"
+
+- name: gradient
+  tag: gradient
+  match: "."
+  replace:
+  - test:
+      if: "$Verbosity!='Terse'"
+      then: [t: "تدرج"]      # phrase('divergence' from the mean)
+      else: [t: "درجة"]      # phrase('divergence' from the mean)
+  - test:
+      if: "not(IsNode(*[1], 'leaf'))"
+      then: [pause: short]
+  - x: "*[1]"

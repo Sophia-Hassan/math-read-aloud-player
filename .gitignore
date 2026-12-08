@@ -6,6 +6,10 @@ Thumbs.db
 node_modules/
 dist/
 target/
+__pycache__/
+
+# Ignore the optional MOSS neural models (729 MB, fetched on demand)
+models/
 
 # Ignore VS Code settings
 .vscode/

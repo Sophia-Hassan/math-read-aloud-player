@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>External host page</title>
+        <style>
+            body {
+                font:
+                    16px/1.6 system-ui,
+                    sans-serif;
+                margin: 0 auto;
+                max-width: 46rem;
+                padding: 2rem 1rem 10rem;
+            }
+            math {
+                font-size: 1.4rem;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>External host page</h1>
+        <p>
+            This page is served from one origin and loads the player bundle, its stream and its audio from a different
+            origin, which is how an embedder such as a learning platform would use it.
+        </p>
+
+        <math-read-aloud-player marked-stream-src="" audio-src="">
+            <article>
+                <p id="p1">This paragraph is served by the host page, not by the player origin.</p>
+                <math id="m1" display="block" lang="en">
+                    <msup><mi>x</mi><mn>2</mn></msup>
+                    <mo>+</mo>
+                    <msup><mi>y</mi><mn>2</mn></msup>
+                    <mo>=</mo>
+                    <msup><mi>z</mi><mn>2</mn></msup>
+                </math>
+                <p id="p2">The player should highlight this paragraph while the audio plays.</p>
+            </article>
+        </math-read-aloud-player>
+
+        <pre id="result"></pre>
+
+        <script type="module">
+            const out = [];
+            const ok = (name, cond, extra) =>
+                out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' :: ' + extra : ''}`);
+
+            const params = new URLSearchParams(location.search);
+            const origin = params.get('origin');
+            const el = document.querySelector('math-read-aloud-player');
+
+            el.setAttribute('marked-stream-src', `${origin}/stream.json`);
+            el.setAttribute('audio-src', `${origin}/audio.mp3`);
+
+            const moduleUrl = `${origin}/player-component.js`;
+            try {
+                await import(moduleUrl);
+                ok('bundle loads cross-origin', true);
+            } catch (error) {
+                ok('bundle loads cross-origin', false, String(error));
+            }
+
+            ok('element is defined', !!customElements.get('math-read-aloud-player'));
+            ok('host origin differs from player origin', location.origin !== origin, `${location.origin} vs ${origin}`);
+
+            const sr = el.shadowRoot;
+            ok('toolbar built', !!sr?.getElementById('player-bar'));
+            ok('collapse control present', !!sr?.getElementById('collapse-btn'));
+            ok('settings panel present', !!sr?.getElementById('settings-panel'));
+
+            const waitFor = async (predicate, timeout = 20000) => {
+                const started = Date.now();
+                while (Date.now() - started < timeout) {
+                    if (predicate()) return true;
+                    await new Promise((r) => setTimeout(r, 100));
+                }
+                return false;
+            };
+
+            const loaded = await waitFor(() => el.segments?.length > 0);
+            ok('stream loads cross-origin', loaded, String(el.segments?.length ?? 0));
+            ok('mathcat deferred cross-origin', el.mathcatReady === false);
+            await el.ensureMathCAT();
+            ok('mathcat initialised cross-origin', await waitFor(() => el.mathcatReady === true));
+            ok(
+                'arabic rules load from the player origin',
+                await waitFor(() => !!el.arabicRules && Object.keys(el.arabicRules).length > 0),
+                String(el.arabicRules ? Object.keys(el.arabicRules).length : 0),
+            );
+            ok(
+                'wasm served from the player origin',
+                el.mathcatReady === true && !String(el.audio?.src || '').startsWith(location.origin),
+            );
+
+            el.updateHighlight('m1');
+            ok('highlight applies to host content', document.getElementById('m1').classList.contains('highlight-math'));
+            el.updateHighlight(null);
+            ok('highlight clears', !document.getElementById('m1').classList.contains('highlight-math'));
+
+            el.setAttribute('lang', 'ar');
+            ok(
+                'arabic chrome works cross-origin',
+                sr.getElementById('play-btn').getAttribute('aria-label') === 'تشغيل',
+            );
+            el.setAttribute('lang', 'en');
+
+            document.getElementById('result').textContent = out.join('\n');
+            document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';
+        </script>
+    </body>
+</html>

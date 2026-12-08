@@ -1,0 +1,96 @@
+accent aigu
+accent grave
+akut akzent
+anführungszeichen
+angström
+ausrufezeichen
+brevis
+doppelintegral
+doppelpfeil nach rechts
+doppelpunkt
+doppelstrich kursiv
+doppelte senkrechte linie
+drei Strich
+drei strich
+dreifachintegral
+ein element von
+fragezeichen
+frakturschrift groß r
+gegeben
+gegen
+gerichteter winkel
+geviertstrich
+grad celsius
+grad fahrenheit
+gravis akzent
+großbuchstabe
+größer gleich
+halbgeviertstrich
+hochkomma
+horizontale linie
+identisch mit
+ist
+ist ein element von
+ist eine
+ist in
+ist kein element von
+ist nicht in
+kaufmännisches und
+keine obermenge von
+keine teilmenge von
+kelvin
+kleiner gleich
+knall
+koprodukt
+leer
+makron
+mü
+nabla-operator
+nicht
+nicht in
+nicht parallel zu
+nummernzeichen
+nü
+obermenge von
+obermenge von oder gleich
+offene eckige klammer
+offene geschweifte klammer
+ohm
+omicron
+partielle ableitung
+planck-konstante
+plus minus
+proportional
+proportional zu
+punkt darüber
+punkt punkt punkt
+randintegral
+rechter winkel
+schließende eckige klammer
+schließende geschweifte klammer
+schnitt mit
+schreibschrift
+schrägstrich
+senkrechter strich
+sigma am wortende
+sinuswelle
+stern
+strich
+strichpunkt
+teilmenge von oder gleich
+teilt
+teilweise
+tilde
+umgekehrte tilde
+umgekehrtes epsilon
+umgekehrtes stummes s
+und so weiter
+unterstrich
+vereinigt mit
+wurzel mit index 
+zirkumflex
+zu
+zwei strich
+ät-zeichen
+überstrich
+üpsilon

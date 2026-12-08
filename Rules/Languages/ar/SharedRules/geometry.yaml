@@ -1,0 +1,80 @@
+# Arabic (MSA) MathCAT rules, derived from the German (de) rule set structure.
+---
+
+- name: line-segment
+  tag: line-segment
+  match: "count(*)=2"
+  replace:
+  - test:
+      if: "$Verbosity='Verbose'"
+      then:
+      - T: "القطعة المستقيمة من"      # phrase('the line segment from' A to B)
+      - x: "*[1]"
+      - T: "إلى"                         # phrase(the line segment from A 'to' B)
+      - x: "*[2]"
+      else:
+      - T: "قطعة مستقيمة"               # phrase(the 'line segment' A  B)
+      - x: "*[1]"
+      - x: "*[2]"
+
+- name: geometry-ray
+  tag: ray
+  match: "count(*)=2"
+  replace:
+  - test:
+      if: "$Verbosity='Verbose'"
+      then:
+      - T: "الشعاع من"             # phrase('the ray from' A to B)
+      - x: "*[1]"
+      - T: "إلى"                       # phrase(the ray from A 'to' B)
+      - x: "*[2]"
+      else:
+      - T: "شعاع"                   # phrase(the 'ray' A B)
+      - x: "*[1]"
+      - x: "*[2]"
+
+- name: geometry-arc
+  tag: arc
+  match: "count(*)=2"
+  replace:
+  - test:
+      if: "$Verbosity='Verbose'"
+      then: [T: ""]            # phrase('the' arc A B C)
+  - T: "قوس"                        # phrase(the 'arc' A B C)
+  - x: "*[1]"
+  - x: "*[2]"
+
+- name: measure-of-angle
+  tag: measure-of-angle
+  match: "count(*)=3"
+  replace:
+  - test:
+      if: "$Verbosity='Verbose'"
+      then:
+      - T: "قياس الزاوية"      # phrase('the measure of the angle' ABC)
+      else:
+      - T: "قياس الزاوية"      # phrase('measure of angle' ABC)
+  - x: "*[1]"
+  - x: "*[2]"
+  - x: "*[3]"
+
+
+- name: coordinate
+  tag: coordinate
+  match: "."
+  replace:
+  - test:
+      if: "$Verbosity='Verbose'"
+      then: [T: ""]      # phrase('the' point at 1, 2)
+  - T: "نقطة"      # phrase(the 'point' at 1, 2)
+  - test:
+      if: "$Verbosity='Verbose'"
+      then: [T: "عند"]      # phrase(the point 'at' 1, 2)
+  - pause: short
+  - insert:
+      nodes: "*"
+      replace: [T: "فاصلة", pause: auto]      # phrase(f of x 'comma' y)
+  - pause: short
+  - test:
+      if: "($SpeechStyle='ClearSpeak' and $Verbosity='Verbose') or not(IsNode(*[last()],'leaf'))"
+      then: [T: "نهاية النقطة"]      # phrase(start point, 'end point')

@@ -1,7 +1,11 @@
 {
-  "segments": [
-    { "id": "p1", "type": "text", "start": 0.0, "end": 6.0 },
-    { "id": "m1", "type": "math", "start": 6.5, "end": 13.0 },
-    { "id": "p3", "type": "text", "start": 13.0, "end": 19.0 }
-  ]
+    "segments": [
+        { "id": "p1", "type": "text", "start": 0.0, "end": 3.5 },
+        { "id": "m1", "type": "math", "start": 3.5, "end": 6.0 },
+        { "id": "m2", "type": "math", "start": 6.0, "end": 8.5 },
+        { "id": "m3", "type": "math", "start": 8.5, "end": 11.0 },
+        { "id": "p3", "type": "text", "start": 11.0, "end": 14.0 },
+        { "id": "p4", "type": "text", "start": 14.0, "end": 17.0 },
+        { "id": "m4", "type": "math", "start": 17.0, "end": 18.816 }
+    ]
 }

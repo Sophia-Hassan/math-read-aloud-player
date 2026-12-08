@@ -2,17 +2,199 @@
 
 A Web Component that synchronizes human audio narration with HTML text and MathML equations. When audio reaches a math block, it pauses, uses MathCAT (Rust/WASM) to generate speech, and resumes the human audio.
 
-##  How to Test Manually
+## How to Test Manually
 
 Because the project uses ES Modules and WebAssembly, **you must run it on a local server**. Opening `index.html` directly will fail.
 
 1. Open your terminal and navigate to the project folder.
 2. Start a local server:
-   ```bash
-   # Using Python 3
-   python3 -m http.server 8000
-   
-   # OR using Node.js
-   npx serve
- 3.Open your browser and go to http://localhost:8000  
- <img width="1828" height="930" alt="Screenshot From 2026-11-05 19-53-56" src="https://github.com/user-attachments/assets/4875ecaa-d328-4d06-b982-2422a0f583e2" />
+    ```bash
+    # Using Python 3
+    python3 -m http.server 8000
+
+    # OR using Node.js
+    npx serve
+    ```
+
+3.Open your browser and go to http://localhost:8000  
+<img width="1828" height="930" alt="Screenshot From 2026-11-05 19-53-56" src="https://github.com/user-attachments/assets/4875ecaa-d328-4d06-b982-2422a0f583e2" />
+
+## Experimental MOSS-TTS-Nano integration
+
+The settings panel exposes an experimental Neural option, while **Browser remains the default**. The repository ships the MOSS-TTS-Nano ONNX graphs under `models/moss-tts/` and the audio tokenizer under `models/moss-codec/`, and `moss-tts-engine.js` implements the full pipeline: SentencePiece tokenization, TTS prefill, autoregressive decode, local audio decoding, codec decode, and PCM-to-WAV encoding. Selecting Neural loads the graphs lazily and falls back to browser `speechSynthesis` if loading or inference fails.
+
+### Stream contract
+
+`stream.json` is the timeline for the slotted content: every `id` must exist exactly once in the document, segments must be ordered and non-overlapping, and the final `end` must not exceed the audio duration. A segment with no matching element is skipped with a console warning instead of pausing playback forever.
+
+### Arabic support
+
+MathCAT ships rules for de/el/en/es/fi/fr/hu/id/ja/nb/pl/pt/ru/sv/vi/zh but not Arabic, so `mathmlToSpeech()` would return mixed output such as "س squared plus ص squared". `arabic-math.js` verbalizes Arabic MathML locally instead ("س تربيع زائد ص تربيع يساوي ع تربيع") and spells numbers as Arabic words so the MOSS tokenizer never falls back to raw bytes for Arabic-Indic digits. MOSS chunking also recognizes Arabic `؟` and `،`.
+
+### Arabic interface
+
+The player chrome is translatable through `i18n.js` (English and Arabic). Set the element's `lang` to switch it; the document content keeps its own `lang` attributes:
+
+```html
+<math-read-aloud-player lang="ar" marked-stream-src="stream.json"> … </math-read-aloud-player>
+```
+
+`lang="ar"` sets `dir="rtl"` on the element, mirrors the settings panel and flips the collapse chevron. Every control, legend, option and live-region message is translated, including the state-dependent play/pause and collapse labels. Changing `lang` at runtime re-renders the chrome without reloading the stream. An unsupported language falls back to English, and a missing key falls back to the English string rather than blanking a control.
+
+The shipped MOSS manifest has no Arabic voice group (only English, Chinese and Japanese), so Arabic borrows the English `Ava` reference voice. The text frontend is verified (zero unknown tokens); the accent of the resulting Arabic audio depends on that English reference and has not been evaluated by a native speaker.
+
+### Per-segment language
+
+MathCAT keeps a single active rule language, so the player calls `initMathCAT(baseLang)` before each conversion; without it Polish math was verbalized with the English rules loaded at startup. Browser speech also selects an installed voice for the segment language explicitly instead of relying on `lang` alone, which otherwise leaves the default English voice reading Polish and Arabic text.
+
+### Dependencies / CDN
+
+For a future ONNX inference adapter, install ONNX Runtime Web with `npm install onnxruntime-web` (or `npm install --save onnxruntime-web`). In a no-build browser module, load its ES module lazily, after Neural is selected:
+
+```js
+const ort = await import('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.mjs');
+```
+
+Use the version and entry point documented for the selected runtime release and test it in the target browser. The current scaffold deliberately does not download or initialize ONNX Runtime. The `.model` SentencePiece tokenizer format also needs the tokenizer implementation expected by the official MOSS demo. No compatible tokenizer package or model conversion has been verified against this project's absent artifacts, so this repository does not recommend an unverified package name or pretend that tokenization works. If the distribution provides a matching `tokenizer.json`, a browser tokenizer that supports that exact file can be used; do not substitute a different vocabulary.
+
+No WAV-encoding package is required: the small PCM WAV helper is in `moss-tts-engine.js`.
+
+### Local development server with COOP/COEP
+
+Use the provided Python server from the project root (large model files are streamed by Python's static file handler):
+
+```bash
+python3 local-server.py
+```
+
+Then open `http://127.0.0.1:8000`. The server sets `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and same-origin resource policy headers. When hosting elsewhere, configure equivalent headers and ensure model responses are accessible from the page origin.
+
+### Embedding on an external page
+
+Build the bundle, then host `dist/` anywhere that serves `.wasm` as `application/wasm`:
+
+```bash
+npm run build
+```
+
+A host page on a different origin loads it with one module script and one element:
+
+```html
+<script type="module" src="https://your-cdn.example/player/player-component.js"></script>
+
+<math-read-aloud-player
+    marked-stream-src="https://your-cdn.example/player/stream.json"
+    audio-src="https://your-cdn.example/player/audio.mp3"
+>
+    <article>
+        <p id="p1">Your content, in your page's DOM.</p>
+        <math id="m1" display="block"
+            ><msup><mi>x</mi><mn>2</mn></msup></math
+        >
+    </article>
+</math-read-aloud-player>
+```
+
+The wasm, the Arabic rules and the bundle are all resolved against the module URL, so the embedder does not copy `Rules/` next to its own document. Only the stream and the audio are resolved against the host page, because those are content, not player assets.
+
+Two server requirements:
+
+- `mathcat_bg.wasm` must be served as `application/wasm`. A wrong media type makes the browser refuse to compile it; the player then announces that math will be read literally instead of failing silently.
+- If the host page sets `Cross-Origin-Embedder-Policy: require-corp`, the player origin must send `Cross-Origin-Resource-Policy: cross-origin`, otherwise the bundle and wasm are blocked. COOP/COEP are only needed for the optional MOSS neural engine, which uses `SharedArrayBuffer`.
+
+`npm run test:external` proves this path: it builds `dist/`, serves the host page from `tests/` on one port and the bundle on another, and asserts that the bundle, stream, wasm and Arabic rules all load across origins.
+
+### Deferred MathCAT wasm
+
+`mathcat_bg.wasm` is 4.3 MiB, so it is not part of the initial load. The player fetches it when the first `type: "math"` segment is reached, and the narration is already paused at that point, so the download overlaps the interception instead of delaying the page. The status region announces "Loading the math reader..." while it downloads.
+
+Add `mathcat="eager"` to preload it during `connectedCallback` instead, which is worth doing when the document is math-heavy and the first equation arrives within a second or two:
+
+```html
+<math-read-aloud-player mathcat="eager" marked-stream-src="stream.json"> … </math-read-aloud-player>
+```
+
+`dist/manifest.json` records `initial_load_gzip_bytes` (bundle plus demo page) separately from `deferred_gzip_bytes` (the wasm), so the NFR-2 budget is measured against what a reader actually downloads before pressing play.
+
+### Deploying to Railway
+
+`server.mjs` is a dependency-free production server for `dist/`. It serves `.wasm` as `application/wasm`, supports byte ranges so audio seeking works, and sends `Access-Control-Allow-Origin: *` plus `Cross-Origin-Resource-Policy: cross-origin` so other pages can embed the player.
+
+```bash
+npm run build
+npm run start:prod          # http://localhost:8000
+```
+
+On Railway, create a project from this repository. `railway.json` selects the `Dockerfile`, which builds the bundle and serves only `dist/` and `server.mjs`. Railway injects `PORT`; the server reads it. The healthcheck is `/manifest.json`.
+
+Set `CROSS_ORIGIN_ISOLATED=true` only if you need the optional MOSS neural engine, which requires `SharedArrayBuffer`. It is off by default because it restricts which cross-origin resources the page may load.
+
+### Manual verification checklist
+
+1. Start `python3 local-server.py`; in DevTools, confirm `crossOriginIsolated` is `true` and requests are served from the project origin.
+2. Confirm Browser is selected by default and the existing narration/math speech flow still works.
+3. With no MOSS files installed, select Neural. Confirm the progress UI appears briefly, the missing-manifest error is logged, Browser is reselected, and speech falls back without leaving the human audio paused.
+4. With the shipped models, select Neural and confirm every graph and `.data` file loads, ONNX sessions are created, and tokenizer output contains no unknown tokens.
+5. Generate test speech and listen to the WAV; confirm the 48 kHz waveform has audible output and that the human narration resumes after audio ends.
+6. Test `lang="pl"` and `lang="ar"`; confirm the spoken text is Polish/Arabic rather than English words around foreign identifiers. Arabic uses the English reference voice because the manifest ships no Arabic voice.
+7. Test missing/corrupt model files and inference failures; confirm the logged error leads back to browser `speechSynthesis`.
+
+## Player controls
+
+The bar collapses to a compact pill with the chevron button, and the choice is remembered
+in `localStorage` (`readaloud:collapsed`). Collapsed, only play/pause and the expand toggle
+remain, so the bar stops covering the document.
+
+Keyboard: Space toggles playback, Shift+Left/Right nudges the audio by five seconds, Enter
+or Space on a paragraph or equation seeks to it, and Up/Down (or Left/Right) move between
+blocks through a roving tabindex. The active block carries `aria-current="true"`.
+
+## Component attributes
+
+| Attribute                             | Purpose                                                          |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| `audio-src`                           | Single narration source (legacy shorthand).                      |
+| `marked-stream-src`                   | Timeline JSON.                                                   |
+| `build-version`                       | Cache-busting stamp appended to wasm, rules and stream requests. |
+| `analytics`                           | `off` disables every analytics sink.                             |
+| `analytics-endpoint`                  | URL that receives one JSON POST per event.                       |
+| `moss-manifest-src`, `moss-codec-src` | Experimental neural engine assets.                               |
+
+`<source slot="audio" src="…" label="…">` children offer several narrations; the first is
+the default. `audio-src`, `marked-stream-src` and `build-version` are observed, so changing
+them at runtime reloads the player.
+
+## Events
+
+`readaloud:event` is dispatched on the element (bubbles, composed) with
+`detail = { name, properties }`. Names: `PLAY_START`, `PAUSE`, `SEEK`, `MATH_REPLAY`,
+`PARAM_CHANGE` (with `param` and `value`), plus `state_changed`, `stream_*` and `math_*`.
+Every event carries the full adjustment snapshot.
+
+## Marked stream
+
+`stream.schema.json` is the normative schema. `validateStream()` rejects duplicate ids,
+non-numeric or inverted timestamps and a missing `segments` array, and warns on overlaps,
+unknown versions and unknown types. Metadata (`title`, `author`, `audio.src`) is read; when
+no `audio-src` is given, `metadata.audio.src` supplies the narration.
+
+## Development
+
+```bash
+npm install
+npm run lint
+npm run format:check
+npm run test:unit      # node --test, pure helpers
+npm run test:browser   # headless Chromium, source and dist bundles
+npm run build          # dist/ plus manifest.json with raw and gzip sizes
+npm start              # local server with COOP/COEP
+```
+
+`npm run test:browser` needs a Chromium binary; set `CHROME_BIN` if it is not `chromium`.
+
+## Known shortfall: NFR-2 budget
+
+`npm run build` records the initial load in `dist/manifest.json`. The bundle is about
+74 KiB of JavaScript (22 KiB gzip), but `mathcat_bg.wasm` is 4.3 MiB (1.8 MiB gzip), so the
+initial load is roughly 1.85 MiB gzip against the 1 MiB budget. Meeting NFR-2 needs a
+smaller MathCAT build or deferring the wasm until the first math segment is reached.

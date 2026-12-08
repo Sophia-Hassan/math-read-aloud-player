@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>PENDING</title>
+        <script type="module" src="/player-component.js"></script>
+    </head>
+    <body>
+        <math-read-aloud-player audio-src="/audio.mp3" marked-stream-src="/stream.json">
+            <article>
+                <p id="p1">First sentence.</p>
+                <math id="m1" display="block" lang="en"
+                    ><msup><mi>x</mi><mn>2</mn></msup></math
+                >
+                <p id="p3">Third sentence.</p>
+            </article>
+        </math-read-aloud-player>
+        <pre id="result">running</pre>
+        <script type="module">
+            const out = [];
+            const ok = (name, cond, extra = '') =>
+                out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' :: ' + extra : ''}`);
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+            window.addEventListener('load', async () => {
+                await customElements.whenDefined('math-read-aloud-player');
+                const el = document.querySelector('math-read-aloud-player');
+                await wait(2500);
+                const sr = el.shadowRoot;
+                const bar = sr.getElementById('player-bar');
+                const btn = sr.getElementById('collapse-btn');
+                const panel = sr.getElementById('settings-panel');
+
+                ok('collapse button exists', !!btn);
+                ok(
+                    'starts expanded',
+                    btn.getAttribute('aria-expanded') === 'true' && !bar.classList.contains('collapsed'),
+                );
+                ok('toolbar aria-controls content', bar.getAttribute('aria-controls') === 'player-content');
+                ok('content region exists', !!sr.getElementById('player-content'));
+                // MODIFIED (NFR-2): the wasm is deferred, so nothing requests it at load.
+                ok('wasm not requested before math', el.mathcatPromise === null && el.mathcatReady === false);
+
+                // MODIFIED (NFR-2): mathcat="eager" opts back into preloading.
+                const eager = document.createElement('math-read-aloud-player');
+                eager.setAttribute('mathcat', 'eager');
+                eager.setAttribute('audio-src', '/audio.mp3');
+                eager.setAttribute('marked-stream-src', '/stream.json');
+                document.body.appendChild(eager);
+                await wait(2500);
+                ok('eager attribute preloads wasm', eager.mathcatPromise !== null && eager.mathcatReady === true);
+                eager.remove();
+
+                sr.getElementById('settings-btn').click();
+                ok('settings opens', panel.classList.contains('active'));
+
+                btn.click();
+                await wait(50);
+                ok('collapses on click', bar.classList.contains('collapsed'));
+                ok('aria-expanded false', btn.getAttribute('aria-expanded') === 'false');
+                ok('label becomes Expand', btn.getAttribute('aria-label') === 'Expand player');
+                ok('settings closed by collapse', !panel.classList.contains('active'));
+                ok('state persisted', localStorage.getItem('readaloud:collapsed') === 'true');
+                const hidden = ['prev-btn', 'next-btn', 'settings-btn', 'contrast-btn', 'speed-btn'].every((id) => {
+                    const n = sr.getElementById(id);
+                    return getComputedStyle(n).display === 'none';
+                });
+                ok('secondary controls hidden', hidden);
+                ok('play still visible', getComputedStyle(sr.getElementById('play-btn')).display !== 'none');
+
+                btn.click();
+                await wait(50);
+                ok(
+                    'expands again',
+                    !bar.classList.contains('collapsed') && btn.getAttribute('aria-expanded') === 'true',
+                );
+                ok('state persisted false', localStorage.getItem('readaloud:collapsed') === 'false');
+
+                el.pauseLength = 0.6;
+                const chunks = el.splitForPauses('x equals b, over two a, all squared');
+                ok('splits clauses', chunks.length === 3, JSON.stringify(chunks));
+                ok(
+                    'no pause marker spoken',
+                    chunks.every((c) => !c.includes('[[pause')),
+                );
+                el.pauseLength = 0;
+                ok('no split when pause off', el.splitForPauses('a, b').length === 1);
+                el.pauseLength = 0.6;
+
+                const good = el.validateStream({
+                    version: '1.0',
+                    segments: [
+                        { id: 'a', type: 'text', start: 0, end: 1 },
+                        { id: 'b', type: 'math', start: 1, end: 2, speech_text: 'x' },
+                    ],
+                });
+                ok('valid stream accepted', good.errors.length === 0 && good.segments.length === 2);
+                ok('speech_text kept', good.segments[1].speech_text === 'x');
+
+                const dup = el.validateStream({
+                    segments: [
+                        { id: 'a', start: 0, end: 1 },
+                        { id: 'a', start: 1, end: 2 },
+                    ],
+                });
+                ok('duplicate id rejected', dup.errors.length === 1 && dup.segments.length === 1, dup.errors[0]);
+
+                const backwards = el.validateStream({ segments: [{ id: 'a', start: 5, end: 2 }] });
+                ok('end before start rejected', backwards.errors.length === 1, backwards.errors[0]);
+
+                const noSegments = el.validateStream({ version: '1.0' });
+                ok('missing segments rejected', noSegments.errors.length === 1, noSegments.errors[0]);
+
+                const overlap = el.validateStream({
+                    segments: [
+                        { id: 'a', start: 0, end: 3 },
+                        { id: 'b', start: 2, end: 4 },
+                    ],
+                });
+                ok(
+                    'overlap warned not rejected',
+                    overlap.errors.length === 0 && overlap.warnings.length === 1,
+                    overlap.warnings[0],
+                );
+
+                const meta = el.validateStream({
+                    metadata: { title: 'T', audio: { src: 'a.mp3' } },
+                    segments: [{ id: 'a', start: 0, end: 1 }],
+                });
+                ok('metadata kept', meta.metadata.audio.src === 'a.mp3');
+
+                ok('starts IDLE', el.state === 'IDLE');
+                el.setState('PLAYING');
+                ok('PLAYING sets pressed', sr.getElementById('play-btn').getAttribute('aria-pressed') === 'true');
+                ok('PLAYING starts rAF loop', el.syncFrame !== null);
+                el.setState('PAUSED');
+                ok('PAUSED stops rAF loop', el.syncFrame === null);
+                ok('PAUSED label is Play', sr.getElementById('play-btn').getAttribute('aria-label') === 'Play');
+                el.setState('IDLE');
+                ok('IDLE status', sr.getElementById('status').textContent === 'Playback finished');
+                el.setState('NONSENSE');
+                ok('unknown state ignored', el.state === 'IDLE');
+
+                const seen = [];
+                for (let i = 0; i < 7; i += 1) {
+                    el.cycleSpeed();
+                    seen.push(el.currentSpeed);
+                }
+                ok('speed reaches 0.75', seen.includes(0.75), seen.join(','));
+                ok('speed caps at 2.0', Math.max(...seen) === 2.0);
+                ok('speed wraps back to 1.0', seen[4] === 0.75 && seen[5] === 1.0, seen.join(','));
+
+                const tabs = Array.from(el.querySelectorAll('[id]')).map((n) => n.getAttribute('tabindex'));
+                ok('roving tabindex single stop', tabs.filter((t) => t === '0').length === 1, tabs.join(','));
+                ok(
+                    'aria-current on active',
+                    (() => {
+                        el.updateHighlight('p1');
+                        return el.querySelector('#p1').getAttribute('aria-current') === 'true';
+                    })(),
+                );
+                ok(
+                    'aria-current cleared',
+                    (() => {
+                        el.updateHighlight('m1');
+                        return (
+                            !el.querySelector('#p1').hasAttribute('aria-current') &&
+                            el.querySelector('#m1').getAttribute('aria-current') === 'true'
+                        );
+                    })(),
+                );
+                ok('volume slider exists', !!sr.getElementById('volume-slider'));
+
+                ok('observedAttributes declared', el.constructor.observedAttributes.includes('marked-stream-src'));
+                el.setState('PLAYING');
+                const stylesBefore = document.head.querySelectorAll('style').length;
+                el.remove();
+                ok('disconnect stops loop', el.syncFrame === null);
+                ok('disconnect removes style', document.head.querySelectorAll('style').length === stylesBefore - 1);
+                document.body.appendChild(el);
+                await wait(1500);
+                ok('remount rebuilds UI', !!el.shadowRoot.getElementById('collapse-btn'));
+                ok('remount no duplicate style', document.head.querySelectorAll('style').length === stylesBefore);
+
+                const events = [];
+                el.addEventListener('readaloud:event', (e) => events.push(e.detail));
+                el.logEvent('PLAY_START');
+                el.logEvent('PAUSE');
+                el.logEvent('SEEK', { id: 'p1' });
+                el.logEvent('MATH_REPLAY', { id: 'm1' });
+                el.logParam('speed', 1.5);
+                const names = events.map((e) => e.name);
+                ok('PLAY_START emitted', names.includes('PLAY_START'));
+                ok('PAUSE emitted', names.includes('PAUSE'));
+                ok('SEEK emitted', names.includes('SEEK'));
+                ok('MATH_REPLAY emitted', names.includes('MATH_REPLAY'));
+                const param = events.find((e) => e.name === 'PARAM_CHANGE');
+                ok(
+                    'PARAM_CHANGE carries param/value',
+                    param && param.properties.param === 'speed' && param.properties.value === 1.5,
+                );
+                ok(
+                    'snapshot on every event',
+                    events.every((e) => 'verbosity' in e.properties && 'speed' in e.properties),
+                );
+
+                ok('analytics on by default', el.analyticsEnabled === true);
+                el.setAttribute('analytics', 'off');
+                ok('analytics opt-out', el.analyticsEnabled === false);
+                el.removeAttribute('analytics');
+
+                let beaconed = null;
+                const realBeacon = navigator.sendBeacon;
+                navigator.sendBeacon = (url, blob) => {
+                    beaconed = { url, blob };
+                    return true;
+                };
+                el.setAttribute('analytics-endpoint', 'https://example.test/collect');
+                el.logEvent('SEEK', { id: 'p3' });
+                navigator.sendBeacon = realBeacon;
+                ok('POST sink called', beaconed && beaconed.url === 'https://example.test/collect');
+                el.removeAttribute('analytics-endpoint');
+
+                ok('reset button exists', !!sr.getElementById('reset-profile-btn'));
+                el.verbosity = 'Verbose';
+                el.currentSpeed = 1.75;
+                el.volume = 0.4;
+                el.literalReading = true;
+                el.saveProfile();
+                el.verbosity = 'Terse';
+                el.currentSpeed = 1.0;
+                el.volume = 1;
+                el.literalReading = false;
+                ok('profile restored', el.restoreProfile() === true);
+                ok('verbosity restored', el.verbosity === 'Verbose', el.verbosity);
+                ok('speed restored', el.currentSpeed === 1.75, String(el.currentSpeed));
+                ok('volume restored', el.volume === 0.4, String(el.volume));
+                ok('reading mode restored', el.literalReading === true);
+                ok('controls reflect profile', sr.getElementById('verbosity-select').value === 'Verbose');
+                el.resetProfile();
+                ok(
+                    'reset restores defaults',
+                    el.verbosity === 'Medium' &&
+                        el.currentSpeed === 1.0 &&
+                        el.volume === 1 &&
+                        el.literalReading === false,
+                );
+                ok('reset clears storage', (localStorage.getItem('readaloud:profile') || '') === '');
+
+                ok('findById resolves', el.findById('p1')?.id === 'p1');
+                ok(
+                    'findById rejects bad id',
+                    (() => {
+                        try {
+                            return el.findById('a"]b') === null;
+                        } catch (e) {
+                            return false;
+                        }
+                    })(),
+                );
+
+                el.audioSources = [
+                    { src: 'a.mp3', label: 'Narration', type: '', lang: '' },
+                    { src: 'b.mp3', label: '<img src=x onerror=alert(1)>', type: '', lang: '' },
+                ];
+                el.renderAudioSourcePicker();
+                const picker = sr.getElementById('audio-source-options');
+                ok('label not parsed as markup', picker.querySelector('img') === null);
+                ok('label kept as text', picker.textContent.includes('<img src=x onerror=alert(1)>'));
+
+                el.setState('IDLE');
+                el.setAttribute('lang', 'ar');
+                ok('arabic sets rtl', el.getAttribute('dir') === 'rtl');
+                ok('arabic play label', sr.getElementById('play-btn').getAttribute('aria-label') === 'تشغيل');
+                ok(
+                    'arabic toolbar label',
+                    sr.getElementById('player-bar').getAttribute('aria-label') === 'أدوات التحكم في مشغل الصوت',
+                );
+                ok('arabic settings heading', sr.getElementById('settings-heading').textContent === 'إعدادات النطق');
+                ok(
+                    'arabic verbosity option',
+                    sr.getElementById('verbosity-select').querySelector('option[value="Terse"]').textContent === 'موجز',
+                );
+                ok(
+                    'arabic reset button',
+                    sr.getElementById('reset-profile-btn').textContent === 'إعادة التعيين إلى الافتراضي',
+                );
+                ok(
+                    'arabic collapse label',
+                    sr.getElementById('collapse-btn').getAttribute('aria-label') === 'طيّ المشغل',
+                );
+
+                el.setAttribute('lang', 'en');
+                ok('english restores ltr', el.getAttribute('dir') === 'ltr');
+                ok('english play label', sr.getElementById('play-btn').getAttribute('aria-label') === 'Play');
+                ok('english settings heading', sr.getElementById('settings-heading').textContent === 'Speech settings');
+
+                document.getElementById('result').textContent = out.join('\n');
+                document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';
+            });
+        </script>
+    </body>
+</html>

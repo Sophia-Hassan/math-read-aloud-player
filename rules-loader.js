@@ -2,7 +2,7 @@
 export async function loadAllRules(load_yaml_file) {
     const response = await fetch('./Rules/rules_list.txt');
     const fileList = await response.text();
-    const files = fileList.split('\n').filter(f => f.trim() !== '');
+    const files = fileList.split('\n').filter((f) => f.trim() !== '');
 
     console.log(`Loading ${files.length} rule files...`);
     for (const file of files) {
@@ -16,5 +16,5 @@ export async function loadAllRules(load_yaml_file) {
             console.warn(`Failed to load rule file: ${file}`, e);
         }
     }
-    console.log("✅ All rules loaded manually.");
+    console.log('✅ All rules loaded manually.');
 }

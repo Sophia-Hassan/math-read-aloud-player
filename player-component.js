@@ -102,6 +102,9 @@ class MathReadAloudPlayer extends HTMLElement {
                     padding-bottom: 120px; 
                     font-family: system-ui, -apple-system, sans-serif;
                 }
+
+                /* border-box everywhere, so padding never widens the fixed bar. */
+                :host, :host * , :host *::before, :host *::after { box-sizing: border-box; }
                 
                 .player-bar {
                     --bg-color: #1e1e1e;
@@ -193,7 +196,9 @@ class MathReadAloudPlayer extends HTMLElement {
                 
                 input[type="range"] {
                     -webkit-appearance: none;
+                    appearance: none;
                     width: 100%;
+                    height: 24px;
                     background: transparent;
                     cursor: pointer;
                 }
@@ -209,9 +214,9 @@ class MathReadAloudPlayer extends HTMLElement {
                     outline: 3px solid var(--accent-color);
                     outline-offset: 2px;
                 }
-                .settings-panel fieldset { border: 1px solid #444; border-radius: 8px; padding: 8px 10px; margin: 0; }
+                .settings-panel fieldset { border: 1px solid #444; border-radius: 8px; padding: 8px 10px; margin: 0; min-width: 0; }
                 .settings-panel legend { font-size: 12px; color: #aaa; padding: 0 4px; }
-                .settings-panel select { width: 100%; margin-bottom: 8px; }
+                .settings-panel select { width: 100%; max-width: 100%; margin-bottom: 8px; }
                 .settings-panel label { justify-content: flex-start; }
                 /* the reset action is a normal button, not a circle. */
                 .settings-panel .reset-btn {
@@ -243,6 +248,21 @@ class MathReadAloudPlayer extends HTMLElement {
                     border-radius: 50%;
                     background: var(--accent-color);
                     margin-top: -5px;
+                    border: 2px solid var(--bg-color);
+                }
+
+                input[type="range"]::-moz-range-track {
+                    width: 100%;
+                    height: 6px;
+                    background: var(--track-bg);
+                    border-radius: 3px;
+                }
+
+                input[type="range"]::-moz-range-thumb {
+                    height: 16px;
+                    width: 16px;
+                    border-radius: 50%;
+                    background: var(--accent-color);
                     border: 2px solid var(--bg-color);
                 }
 
@@ -280,6 +300,9 @@ class MathReadAloudPlayer extends HTMLElement {
                     gap: 12px;
                     z-index: 10000;
                     width: 300px;
+                    max-width: calc(100vw - 32px);
+                    max-height: calc(100vh - 120px);
+                    overflow-y: auto;
                 }
                 .settings-panel.active { display: flex; }
                 .settings-panel label { font-size: 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -1216,6 +1239,8 @@ class MathReadAloudPlayer extends HTMLElement {
     // highlighting runs on requestAnimationFrame while playing, so the active segment is picked up within.
     startSyncLoop() {
         if (this.syncFrame) return;
+        // nothing to poll without an audio timeline.
+        if (this.narrationMode === 'tts') return;
         const tick = () => {
             this.syncFrame = requestAnimationFrame(tick);
             this.syncHighlight();
@@ -1382,6 +1407,8 @@ class MathReadAloudPlayer extends HTMLElement {
 
     syncHighlight() {
         if (this.segments.length === 0 || this.isSpeakingMath) return;
+        // TTS mode has no media timeline, so the speech cursor drives the highlight.
+        if (this.narrationMode === 'tts') return;
 
         const currentTime = this.audio.currentTime;
         const activeSegment = this.segments.find((s) => currentTime >= s.start && currentTime < s.end);
@@ -1426,12 +1453,13 @@ class MathReadAloudPlayer extends HTMLElement {
             if (activeElement.tagName.toLowerCase() === 'math') {
                 activeElement.classList.add('highlight-math');
             } else {
+                // wrap only text nodes so inline MathML inside a paragraph stays intact.
                 const span = document.createElement('span');
                 span.className = 'highlight-text';
-                while (activeElement.firstChild) {
-                    span.appendChild(activeElement.firstChild);
-                }
-                activeElement.appendChild(span);
+                Array.from(activeElement.childNodes)
+                    .filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+                    .forEach((node) => span.appendChild(node));
+                if (span.childNodes.length) activeElement.appendChild(span);
             }
         }
     }

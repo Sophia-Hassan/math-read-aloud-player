@@ -65,7 +65,12 @@ function runChrome(url) {
 
 await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));
 
-const pages = ['/tests/player.integration.html', '/tests/bundle.integration.html', '/tests/index.integration.html'];
+const pages = [
+    '/tests/player.integration.html',
+    '/tests/bundle.integration.html',
+    '/tests/index.integration.html',
+    '/tests/layout.integration.html',
+];
 let failed = false;
 let totalPasses = 0;
 let totalFailures = 0;

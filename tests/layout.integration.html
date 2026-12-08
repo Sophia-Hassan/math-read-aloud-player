@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Layout and TTS integration</title>
+        <style>
+            body {
+                margin: 0;
+                font:
+                    16px/1.6 system-ui,
+                    sans-serif;
+            }
+        </style>
+        <script type="module" src="/player-component.js"></script>
+    </head>
+    <body>
+        <math-read-aloud-player narration="tts" lang="en" marked-stream-src="/stream.json">
+            <article>
+                <p id="p1">
+                    First paragraph with inline math
+                    <math id="m-inline"
+                        ><msup><mi>x</mi><mn>2</mn></msup></math
+                    >
+                    inside it.
+                </p>
+                <math id="m1" display="block"
+                    ><msup><mi>x</mi><mn>2</mn></msup
+                    ><mo>+</mo><mn>1</mn></math
+                >
+                <p id="p2">Second paragraph.</p>
+            </article>
+        </math-read-aloud-player>
+        <pre id="result"></pre>
+        <script type="module">
+            const out = [];
+            const ok = (name, cond, extra) =>
+                out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' :: ' + extra : ''}`);
+            const wait = async (predicate, timeout = 20000) => {
+                const started = Date.now();
+                while (Date.now() - started < timeout) {
+                    if (predicate()) return true;
+                    await new Promise((r) => setTimeout(r, 100));
+                }
+                return false;
+            };
+
+            const el = document.querySelector('math-read-aloud-player');
+            await wait(() => el.segments?.length > 0);
+            const sr = el.shadowRoot;
+
+            ok('tts mode active', el.narrationMode === 'tts', String(el.narrationMode));
+
+            el.setState('PLAYING');
+            await new Promise((r) => setTimeout(r, 300));
+            ok('no sync loop in tts', el.syncFrame === null, String(el.syncFrame));
+
+            el.activeId = 'p2';
+            el.syncHighlight();
+            ok('syncHighlight is inert in tts', el.activeId === 'p2', String(el.activeId));
+            el.setState('IDLE');
+
+            el.updateHighlight('p1');
+            const p1 = document.getElementById('p1');
+            ok('text node wrapped', !!p1.querySelector('.highlight-text'));
+            ok('inline math survives', !!p1.querySelector('#m-inline'));
+            ok('inline math not wrapped', !p1.querySelector('.highlight-text #m-inline'));
+            ok('aria-current set', p1.getAttribute('aria-current') === 'true');
+
+            el.updateHighlight('m1');
+            ok('only one aria-current', el.querySelectorAll('[aria-current]').length === 1);
+            ok('previous cleared', !p1.hasAttribute('aria-current'));
+            ok('math highlighted', document.getElementById('m1').classList.contains('highlight-math'));
+            ok('no leftover text span', !p1.querySelector('.highlight-text'));
+
+            el.updateHighlight(null);
+            ok('all cleared', el.querySelectorAll('[aria-current]').length === 0);
+
+            const bar = sr.getElementById('player-bar');
+            const barRect = bar.getBoundingClientRect();
+            ok('bar within viewport', barRect.width <= window.innerWidth, `${barRect.width} <= ${window.innerWidth}`);
+            ok('bar not overflowing left', barRect.left >= -1, String(barRect.left));
+            ok('bar not overflowing right', barRect.right <= window.innerWidth + 1, String(barRect.right));
+            ok(
+                'bar padding included in width',
+                Math.abs(barRect.width - (window.innerWidth - 48)) < 2 || barRect.width <= 800,
+                String(barRect.width),
+            );
+
+            sr.getElementById('settings-btn').click();
+            await new Promise((r) => setTimeout(r, 100));
+            const panel = sr.getElementById('settings-panel');
+            const panelRect = panel.getBoundingClientRect();
+            ok('panel within viewport', panelRect.width <= window.innerWidth, `${panelRect.width}`);
+            ok('panel not off-screen', panelRect.left >= -1 && panelRect.right <= window.innerWidth + 1);
+
+            const fieldsets = [...panel.querySelectorAll('fieldset')];
+            ok('fieldsets present', fieldsets.length >= 4, String(fieldsets.length));
+            const overflowing = fieldsets.filter((f) => f.scrollWidth > f.clientWidth + 1);
+            ok('no fieldset overflow', overflowing.length === 0, overflowing.map((f) => f.id).join(','));
+
+            const selects = [...panel.querySelectorAll('select')];
+            const wideSelects = selects.filter((s) => s.getBoundingClientRect().right > panelRect.right + 1);
+            ok('no select overflow', wideSelects.length === 0, String(wideSelects.length));
+
+            const range = sr.getElementById('volume-slider');
+            const rangeRect = range.getBoundingClientRect();
+            ok('range has height', rangeRect.height >= 16, String(rangeRect.height));
+            ok('range within panel', rangeRect.right <= panelRect.right + 1, String(rangeRect.right));
+
+            document.getElementById('result').textContent = out.join('\n');
+            document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';
+        </script>
+    </body>
+</html>

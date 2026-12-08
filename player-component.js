@@ -59,6 +59,8 @@ class MathReadAloudPlayer extends HTMLElement {
         this.streamMetadata = {};
         this.isSpeakingMath = false;
         this.mathcatReady = false;
+        // index of the segment being spoken in TTS narration mode.
+        this.ttsCursor = 0;
         // shared promise for the deferred wasm load.
         this.mathcatPromise = null;
         this.currentSpeed = 1.0;
@@ -553,7 +555,7 @@ class MathReadAloudPlayer extends HTMLElement {
 
     // the element is reactive to its attributes, so an embedder can swap document or audio.
     static get observedAttributes() {
-        return ['audio-src', 'marked-stream-src', 'build-version', 'lang'];
+        return ['audio-src', 'marked-stream-src', 'build-version', 'lang', 'narration'];
     }
 
     attributeChangedCallback(name, oldValue, newValue) {
@@ -640,8 +642,118 @@ class MathReadAloudPlayer extends HTMLElement {
         return sources;
     }
 
+    // narration="audio" plays the recorded track, narration="tts" speaks every segment.
+    get narrationMode() {
+        const attr = String(this.getAttribute('narration') || '').toLowerCase();
+        if (attr === 'tts' || attr === 'audio') return attr;
+        return this.audioSources?.length ? 'audio' : 'tts';
+    }
+
+    toggleTtsPlayback() {
+        if (this.state === 'PLAYING') {
+            window.speechSynthesis?.pause();
+            this.setState('PAUSED');
+            this.logEvent('PAUSE');
+            return;
+        }
+        if (this.state === 'PAUSED') {
+            window.speechSynthesis?.resume();
+            this.setState('PLAYING');
+            this.logEvent('PLAY_START');
+            return;
+        }
+        this.logEvent('PLAY_START');
+        this.speakTtsSegment(this.ttsCursor || 0);
+    }
+
+    // speak one segment, then move to the next; the highlight follows the speech.
+    async speakTtsSegment(index) {
+        if (this.state !== 'PLAYING') return;
+        if (index < 0 || index >= this.segments.length) {
+            this.finishTts();
+            return;
+        }
+        const segment = this.segments[index];
+        const element = this.findById(segment.id);
+        if (!element) {
+            this.speakTtsSegment(index + 1);
+            return;
+        }
+
+        this.ttsCursor = index;
+        this.activeId = segment.id;
+        this.updateHighlight(segment.id);
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        this.updateTtsProgress(index);
+
+        if (segment.type === 'math') {
+            this.isSpeakingMath = true;
+            this.setStatus('speakingMath');
+            this.logEvent('math_started', { id: segment.id });
+            await this.speakMathSegment(segment);
+            return;
+        }
+
+        const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text) {
+            this.speakTtsSegment(index + 1);
+            return;
+        }
+        await this.speakTtsText(text, element);
+        if (this.state !== 'PLAYING') return;
+        this.speakTtsSegment(index + 1);
+    }
+
+    speakTtsText(text, element) {
+        return new Promise((resolve) => {
+            const langElement = element.closest('[lang]');
+            const lang = (element.getAttribute('lang') || langElement?.getAttribute('lang') || 'en').toLowerCase();
+            const baseLang = lang.split('-')[0];
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = lang;
+            utterance.rate = this.currentSpeed;
+            const voice = this.pickVoice(baseLang, lang);
+            if (voice) utterance.voice = voice;
+
+            const token = Symbol('ttsSpeech');
+            this.ttsSpeechToken = token;
+            const done = () => {
+                if (this.ttsSpeechToken !== token) return;
+                resolve();
+            };
+            utterance.onend = done;
+            utterance.onerror = done;
+            window.speechSynthesis?.speak(utterance);
+        });
+    }
+
+    updateTtsProgress(index) {
+        const total = this.segments.length || 1;
+        this.progressBar.value = String(((index + 1) / total) * 100);
+        this.progressBar.setAttribute('aria-valuetext', `${index + 1} / ${this.segments.length}`);
+        this.currentTimeDisplay.textContent = String(index + 1);
+        this.durationDisplay.textContent = String(this.segments.length);
+    }
+
+    finishTts() {
+        window.speechSynthesis?.cancel();
+        this.isSpeakingMath = false;
+        this.ttsCursor = 0;
+        this.updateHighlight(null);
+        this.progressBar.value = '0';
+        this.currentTimeDisplay.textContent = '0';
+        this.setState('IDLE');
+    }
+
     setupAudioSources() {
         this.audioSources = this.collectAudioSources();
+        // TTS narration needs no audio file; the browser speaks every segment.
+        if (this.narrationMode === 'tts') {
+            this.audio.removeAttribute('src');
+            this.renderAudioSourcePicker();
+            this.logEvent('narration_mode', { mode: 'tts' });
+            return;
+        }
         if (!this.audioSources.length) {
             this.announce(this.t('noAudioSource'));
             this.logEvent('audio_source_missing');
@@ -1122,6 +1234,10 @@ class MathReadAloudPlayer extends HTMLElement {
             window.speechSynthesis?.cancel();
             this.isSpeakingMath = false;
         }
+        if (this.narrationMode === 'tts') {
+            this.toggleTtsPlayback();
+            return;
+        }
         if (this.audio.paused) {
             const playback = this.audio.play();
             if (playback && typeof playback.catch === 'function') {
@@ -1212,10 +1328,15 @@ class MathReadAloudPlayer extends HTMLElement {
         this.resumeAudio(segment.end);
     }
 
+    currentSegmentIndex() {
+        if (this.narrationMode === 'tts') return Number.isInteger(this.ttsCursor) ? this.ttsCursor : -1;
+        const currentTime = this.audio.currentTime;
+        return this.segments.findIndex((s) => currentTime >= s.start && currentTime < s.end);
+    }
+
     skipNext() {
         if (this.segments.length === 0) return;
-        const currentTime = this.audio.currentTime;
-        const currentIndex = this.segments.findIndex((s) => currentTime >= s.start && currentTime < s.end);
+        const currentIndex = this.currentSegmentIndex();
         if (currentIndex !== -1 && currentIndex < this.segments.length - 1) {
             this.seekTo(this.segments[currentIndex + 1].id);
         }
@@ -1223,8 +1344,7 @@ class MathReadAloudPlayer extends HTMLElement {
 
     skipPrevious() {
         if (this.segments.length === 0) return;
-        const currentTime = this.audio.currentTime;
-        const currentIndex = this.segments.findIndex((s) => currentTime >= s.start && currentTime < s.end);
+        const currentIndex = this.currentSegmentIndex();
         if (currentIndex > 0) {
             this.seekTo(this.segments[currentIndex - 1].id);
         } else {
@@ -1241,6 +1361,10 @@ class MathReadAloudPlayer extends HTMLElement {
     }
 
     resetPlayer() {
+        if (this.narrationMode === 'tts') {
+            this.finishTts();
+            return;
+        }
         this.audio.currentTime = 0;
         this.updateHighlight(null);
         this.setState('IDLE');
@@ -1314,6 +1438,12 @@ class MathReadAloudPlayer extends HTMLElement {
 
     // Resumes narration at a segment boundary without ever seeking past the media.
     resumeAudio(at) {
+        // in TTS mode there is no media to seek, so advance to the next segment.
+        if (this.narrationMode === 'tts') {
+            const index = this.segments.findIndex((s) => at >= s.start && at < s.end);
+            this.speakTtsSegment(index === -1 ? this.ttsCursor + 1 : index + 1);
+            return;
+        }
         const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : at;
         const target = Math.min(Math.max(Number(at) || 0, 0), duration);
         if (target >= duration - 0.05) {
@@ -1791,6 +1921,13 @@ class MathReadAloudPlayer extends HTMLElement {
         }
         const segment = this.segments.find((s) => s.id === id);
         if (segment) {
+            if (this.narrationMode === 'tts') {
+                const index = this.segments.indexOf(segment);
+                this.logEvent('SEEK', { id: id });
+                this.setState('PLAYING');
+                this.speakTtsSegment(index);
+                return;
+            }
             this.audio.currentTime = segment.start;
             this.audio.play();
             this.setState('PLAYING');

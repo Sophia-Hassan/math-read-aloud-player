@@ -1,0 +1,12 @@
+{
+    "version": "1.0",
+    "metadata": {
+        "title": "Layout and shortcut fixture",
+        "narration": "tts"
+    },
+    "segments": [
+        { "id": "p1", "type": "text", "start": 0.0, "end": 3.0 },
+        { "id": "m1", "type": "math", "start": 3.0, "end": 6.0 },
+        { "id": "p2", "type": "text", "start": 6.0, "end": 9.0 }
+    ]
+}

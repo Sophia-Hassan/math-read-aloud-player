@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateStream, splitForPauses, nextSpeed, SPEED_STEPS } from '../stream-utils.js';
+import { validateStream, splitForPauses, nextSpeed, prevSpeed, SPEED_STEPS } from '../stream-utils.js';
 
 test('accepts a well formed stream', () => {
     const result = validateStream({
@@ -119,4 +119,11 @@ test('speed ladder wraps at the top', () => {
 
 test('speed ladder recovers from an unknown value', () => {
     assert.equal(nextSpeed(1.1), 0.75);
+});
+
+test('speed ladder steps down and wraps at the bottom', () => {
+    assert.equal(prevSpeed(1.0), 0.75);
+    assert.equal(prevSpeed(2.0), 1.75);
+    assert.equal(prevSpeed(0.75), 2.0);
+    assert.equal(prevSpeed(1.1), 0.75);
 });

@@ -129,6 +129,33 @@ On Railway, create a project from this repository. `railway.json` selects the `D
 
 Set `CROSS_ORIGIN_ISOLATED=true` only if you need the optional MOSS neural engine, which requires `SharedArrayBuffer`. It is off by default because it restricts which cross-origin resources the page may load.
 
+### Keyboard shortcuts
+
+Every shortcut uses a physical key position or a navigation key, so it works the same on an Arabic, Polish, AZERTY or QWERTZ keyboard. Nothing depends on the English letter printed on the key.
+
+| Key                          | Action                                               |
+| ---------------------------- | ---------------------------------------------------- |
+| `Space`                      | Play or pause                                        |
+| `PageDown`                   | Next block                                           |
+| `PageUp`                     | Previous block                                       |
+| `Home`                       | First block                                          |
+| `End`                        | Last block                                           |
+| `Shift` + `→`                | Skip 5 seconds forward (moves one block in TTS mode) |
+| `Shift` + `←`                | Skip 5 seconds back (moves one block in TTS mode)    |
+| `+` or `=`                   | Faster                                               |
+| `-`                          | Slower                                               |
+| `0`–`9`                      | Jump to 0 %–90 % of the document                     |
+| `R`                          | Replay the current equation                          |
+| `M`                          | Mute the narration                                   |
+| `C`                          | Toggle high contrast                                 |
+| `S`                          | Open or close the settings panel                     |
+| `F`                          | Collapse or expand the player                        |
+| `Escape`                     | Close the settings panel                             |
+| `Enter` / `Space` on a block | Play from that block                                 |
+| `↑` `↓` `←` `→` on a block   | Move focus between blocks                            |
+
+Shortcuts are ignored while focus is inside a text field, a select or a slider, so typing and adjusting a control never triggers playback. `Ctrl`, `Meta` and `Alt` combinations are left to the browser.
+
 ### Manual verification checklist
 
 1. Start `python3 local-server.py`; in DevTools, confirm `crossOriginIsolated` is `true` and requests are served from the project origin.

@@ -4,7 +4,12 @@ import { MossTTSEngine } from './moss-tts-engine.js';
 // Arabic MathML is verbalized locally when the Arabic MathCAT rules are unavailable.
 import { mathmlToArabicSpeech } from './arabic-math.js';
 // pure stream/speech helpers live in their own module so they can be unit-tested in Node without a.
-import { validateStream as validateStreamData, splitForPauses as splitPauses, nextSpeed } from './stream-utils.js';
+import {
+    validateStream as validateStreamData,
+    splitForPauses as splitPauses,
+    nextSpeed,
+    prevSpeed,
+} from './stream-utils.js';
 // the player chrome is translatable; the document keeps its own lang.
 import { applyTranslations, direction, resolveLang, translate } from './i18n.js';
 
@@ -61,6 +66,8 @@ class MathReadAloudPlayer extends HTMLElement {
         this.mathcatReady = false;
         // index of the segment being spoken in TTS narration mode.
         this.ttsCursor = 0;
+        // bumped on every seek or restart so a superseded speech chain stops.
+        this.ttsGeneration = 0;
         // shared promise for the deferred wasm load.
         this.mathcatPromise = null;
         this.currentSpeed = 1.0;
@@ -686,12 +693,14 @@ class MathReadAloudPlayer extends HTMLElement {
             return;
         }
         this.logEvent('PLAY_START');
+        this.ttsGeneration += 1;
         this.speakTtsSegment(this.ttsCursor || 0);
     }
 
     // speak one segment, then move to the next; the highlight follows the speech.
     async speakTtsSegment(index) {
         if (this.state !== 'PLAYING') return;
+        const generation = this.ttsGeneration;
         if (index < 0 || index >= this.segments.length) {
             this.finishTts();
             return;
@@ -723,6 +732,8 @@ class MathReadAloudPlayer extends HTMLElement {
             return;
         }
         await this.speakTtsText(text, element);
+        // a seek during the utterance supersedes this chain.
+        if (generation !== this.ttsGeneration) return;
         if (this.state !== 'PLAYING') return;
         this.speakTtsSegment(index + 1);
     }
@@ -760,6 +771,7 @@ class MathReadAloudPlayer extends HTMLElement {
 
     finishTts() {
         window.speechSynthesis?.cancel();
+        this.ttsGeneration += 1;
         this.isSpeakingMath = false;
         this.ttsCursor = 0;
         this.updateHighlight(null);
@@ -1291,8 +1303,7 @@ class MathReadAloudPlayer extends HTMLElement {
     }
 
     // Re-hears the current equation without rewinding the narration.
-    replayMath() {
-        const segment = this.currentMathSegment;
+    replayMath(segment = this.currentMathSegment) {
         if (!segment) return;
         this.audio.pause();
         this.setState('PAUSED');
@@ -1378,7 +1389,11 @@ class MathReadAloudPlayer extends HTMLElement {
     }
 
     cycleSpeed() {
-        this.currentSpeed = nextSpeed(this.currentSpeed);
+        this.stepSpeed(1);
+    }
+
+    // applies the current speed to the audio and the toolbar label.
+    applySpeed() {
         this.audio.playbackRate = this.currentSpeed;
         this.speedBtn.querySelector('span').textContent = `${this.currentSpeed.toFixed(2)}x`;
         this.speedBtn.setAttribute('aria-label', `${this.t('playbackSpeed')}: ${this.currentSpeed}x`);
@@ -1921,19 +1936,144 @@ class MathReadAloudPlayer extends HTMLElement {
         const tag = target?.tagName?.toLowerCase();
         if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
         if (target?.id && this.interactiveElements?.includes(target)) return;
-        if (event.key === ' ' || event.key === 'Spacebar') {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+        // physical key codes keep the shortcuts identical on every keyboard layout.
+        const code = event.code;
+        const key = event.key;
+
+        if (key === ' ' || key === 'Spacebar') {
             event.preventDefault();
             this.togglePlay();
-        } else if (event.key === 'ArrowRight' && event.shiftKey) {
+            return;
+        }
+        if (key === 'PageDown') {
+            event.preventDefault();
+            this.skipNext();
+            return;
+        }
+        if (key === 'PageUp') {
+            event.preventDefault();
+            this.skipPrevious();
+            return;
+        }
+        if (key === 'Home') {
+            event.preventDefault();
+            if (this.segments.length) this.seekTo(this.segments[0].id);
+            return;
+        }
+        if (key === 'End') {
+            event.preventDefault();
+            if (this.segments.length) this.seekTo(this.segments[this.segments.length - 1].id);
+            return;
+        }
+        if (key === 'ArrowRight' && event.shiftKey) {
             event.preventDefault();
             this.nudge(5);
-        } else if (event.key === 'ArrowLeft' && event.shiftKey) {
+            return;
+        }
+        if (key === 'ArrowLeft' && event.shiftKey) {
             event.preventDefault();
             this.nudge(-5);
+            return;
+        }
+        if (key === '-' || key === '_') {
+            event.preventDefault();
+            this.stepSpeed(-1);
+            return;
+        }
+        if (key === '+' || key === '=') {
+            event.preventDefault();
+            this.stepSpeed(1);
+            return;
+        }
+        // digits jump to a tenth of the document, like a media player.
+        if (/^[0-9]$/.test(key)) {
+            event.preventDefault();
+            this.jumpToFraction(Number(key) / 10);
+            return;
+        }
+        if (key === 'Escape') {
+            this.closeSettings();
+            return;
+        }
+        if (code === 'KeyR') {
+            event.preventDefault();
+            this.replayCurrentMath();
+            return;
+        }
+        if (code === 'KeyM') {
+            event.preventDefault();
+            this.toggleMute();
+            return;
+        }
+        if (code === 'KeyC') {
+            event.preventDefault();
+            this.toggleContrast();
+            return;
+        }
+        if (code === 'KeyS') {
+            event.preventDefault();
+            this.toggleSettings();
+            return;
+        }
+        if (code === 'KeyF') {
+            event.preventDefault();
+            this.toggleCollapsed();
         }
     }
 
+    // one step up or down the speed ladder, shared by the button and the shortcuts.
+    stepSpeed(direction) {
+        this.currentSpeed = direction > 0 ? nextSpeed(this.currentSpeed) : prevSpeed(this.currentSpeed);
+        this.applySpeed();
+    }
+
+    jumpToFraction(fraction) {
+        if (!this.segments.length) return;
+        const index = Math.min(
+            this.segments.length - 1,
+            Math.max(0, Math.round(fraction * (this.segments.length - 1))),
+        );
+        this.seekTo(this.segments[index].id);
+    }
+
+    replayCurrentMath() {
+        const segment = this.segments.find((s) => s.id === this.activeId);
+        if (!segment || segment.type !== 'math') return;
+        this.replayMath(segment);
+    }
+
+    toggleMute() {
+        if (this.narrationMode === 'tts') {
+            window.speechSynthesis?.cancel();
+            this.setState('PAUSED');
+            this.logParam('muted', true);
+            return;
+        }
+        this.audio.muted = !this.audio.muted;
+        if (this.volumeSlider) this.volumeSlider.value = this.audio.muted ? '0' : String(this.audio.volume);
+        this.logParam('muted', this.audio.muted);
+    }
+
+    closeSettings() {
+        const panel = this.shadowRoot.getElementById('settings-panel');
+        if (!panel?.classList.contains('active')) return;
+        panel.classList.remove('active');
+        this.settingsBtn.setAttribute('aria-expanded', 'false');
+    }
+
     nudge(seconds) {
+        // TTS mode has no timeline, so a nudge moves whole segments instead.
+        if (this.narrationMode === 'tts') {
+            const index = this.currentSegmentIndex();
+            const target = Math.min(
+                Math.max((index === -1 ? 0 : index) + Math.sign(seconds), 0),
+                this.segments.length - 1,
+            );
+            if (this.segments[target]) this.seekTo(this.segments[target].id);
+            return;
+        }
         const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : null;
         const raw = this.audio.currentTime + seconds;
         const target = Math.min(Math.max(raw, 0), duration ?? Math.max(raw, 0));
@@ -1953,6 +2093,8 @@ class MathReadAloudPlayer extends HTMLElement {
                 const index = this.segments.indexOf(segment);
                 this.logEvent('SEEK', { id: id });
                 this.setState('PLAYING');
+                this.ttsGeneration += 1;
+                window.speechSynthesis?.cancel();
                 this.speakTtsSegment(index);
                 return;
             }

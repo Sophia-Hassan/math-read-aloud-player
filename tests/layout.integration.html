@@ -14,7 +14,7 @@
         <script type="module" src="/player-component.js"></script>
     </head>
     <body>
-        <math-read-aloud-player narration="tts" lang="en" marked-stream-src="/stream.json">
+        <math-read-aloud-player narration="tts" lang="en" marked-stream-src="/tests/layout-stream.json">
             <article>
                 <p id="p1">
                     First paragraph with inline math
@@ -106,6 +106,57 @@
             const rangeRect = range.getBoundingClientRect();
             ok('range has height', rangeRect.height >= 16, String(rangeRect.height));
             ok('range within panel', rangeRect.right <= panelRect.right + 1, String(rangeRect.right));
+
+            // shortcuts are dispatched on the element and use physical key codes.
+            const press = (init) =>
+                el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+
+            sr.getElementById('settings-btn').click();
+            press({ key: 'Escape', code: 'Escape' });
+            ok('escape closes settings', !panel.classList.contains('active'));
+
+            el.currentSpeed = 1.0;
+            press({ key: '+', code: 'Equal' });
+            ok('plus raises speed', el.currentSpeed === 1.25, String(el.currentSpeed));
+            press({ key: '-', code: 'Minus' });
+            ok('minus lowers speed', el.currentSpeed === 1.0, String(el.currentSpeed));
+
+            press({ key: 'PageDown', code: 'PageDown' });
+            ok('pagedown seeks forward', el.activeId !== null, String(el.activeId));
+            press({ key: 'Home', code: 'Home' });
+            ok('home goes to first', el.activeId === el.segments[0].id, String(el.activeId));
+            press({ key: 'End', code: 'End' });
+            ok('end goes to last', el.activeId === el.segments[el.segments.length - 1].id, String(el.activeId));
+
+            press({ key: '9', code: 'Digit9' });
+            ok('digit jumps near end', el.activeId === el.segments[el.segments.length - 1].id, String(el.activeId));
+            press({ key: '0', code: 'Digit0' });
+            ok('zero jumps to start', el.activeId === el.segments[0].id, String(el.activeId));
+
+            const beforeContrast = el.isHighContrast;
+            press({ key: 'c', code: 'KeyC' });
+            ok('C toggles contrast', el.isHighContrast !== beforeContrast);
+            press({ key: 'c', code: 'KeyC' });
+
+            const beforeCollapse = el.isCollapsed;
+            press({ key: 'f', code: 'KeyF' });
+            ok('F toggles collapse', el.isCollapsed !== beforeCollapse);
+            press({ key: 'f', code: 'KeyF' });
+
+            press({ key: 's', code: 'KeyS' });
+            ok('S opens settings', panel.classList.contains('active'));
+            press({ key: 'Escape', code: 'Escape' });
+
+            const beforePlay = el.state;
+            press({ key: ' ', code: 'Space' });
+            ok('space toggles playback', el.state !== beforePlay, `${beforePlay} -> ${el.state}`);
+            el.setState('IDLE');
+            window.speechSynthesis?.cancel();
+
+            press({ key: 'm', code: 'KeyM' });
+            ok('M mutes', el.audio.muted === true || el.state === 'PAUSED');
+            el.audio.muted = false;
+            el.setState('IDLE');
 
             document.getElementById('result').textContent = out.join('\n');
             document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';

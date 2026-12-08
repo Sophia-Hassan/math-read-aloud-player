@@ -86,3 +86,10 @@ export function nextSpeed(current) {
     const index = SPEED_STEPS.indexOf(Number(current));
     return SPEED_STEPS[(index + 1) % SPEED_STEPS.length];
 }
+
+// Returns the previous playback speed, wrapping at the bottom.
+export function prevSpeed(current) {
+    const index = SPEED_STEPS.indexOf(Number(current));
+    if (index === -1) return SPEED_STEPS[0];
+    return SPEED_STEPS[(index - 1 + SPEED_STEPS.length) % SPEED_STEPS.length];
+}

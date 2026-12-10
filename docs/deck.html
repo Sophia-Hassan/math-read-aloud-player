@@ -809,7 +809,8 @@
                     <h2 id="s5-title">One bookmarklet, any math page</h2>
                     <p class="lede">
                         The bookmarklet loads the bundle, wraps the page content in the player and switches to browser
-                        speech. Replace <code>YOUR-HOST</code> with the origin that serves <code>dist/</code>.
+                        speech. Replace <code>YOUR-HOST</code> with the origin that serves <code>dist/</code>; that
+                        origin must send <code>Access-Control-Allow-Origin</code>, because the bundle loads as a module.
                     </p>
                     <div class="stack">
                         <div class="code-row">

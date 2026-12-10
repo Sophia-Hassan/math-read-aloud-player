@@ -106,9 +106,54 @@ The wasm, the Arabic rules and the bundle are all resolved against the module UR
 Two server requirements:
 
 - `mathcat_bg.wasm` must be served as `application/wasm`. A wrong media type makes the browser refuse to compile it; the player then announces that math will be read literally instead of failing silently.
+- `player-component.js` is loaded as an ES module, and module scripts are fetched in CORS mode. The player origin must send `Access-Control-Allow-Origin` (or the host page must be same-origin), or the browser blocks the bundle and the element never upgrades. A plain static file server does not send that header by default.
 - If the host page sets `Cross-Origin-Embedder-Policy: require-corp`, the player origin must send `Cross-Origin-Resource-Policy: cross-origin`, otherwise the bundle and wasm are blocked. COOP/COEP are only needed for the optional MOSS neural engine, which uses `SharedArrayBuffer`.
 
 `npm run test:external` proves this path: it builds `dist/`, serves the host page from `tests/` on one port and the bundle on another, and asserts that the bundle, stream, wasm and Arabic rules all load across origins.
+
+### Bookmarklet
+
+The bookmarklet turns any math page into a narrated one without editing that page. It loads the
+bundle, wraps the page content in the element and switches to browser speech, so no stream and
+no audio file are needed. Only the equations need an `id`; every other block gets a generated one.
+
+Create a bookmark whose URL is the following, with `YOUR-HOST` replaced by the origin that serves
+`dist/`:
+
+```js
+javascript: (function () {
+    if (window.__raLoaded) return;
+    window.__raLoaded = 1;
+    var H = 'https://YOUR-HOST';
+    var s = document.createElement('script');
+    s.type = 'module';
+    s.src = H + '/player-component.js';
+    document.head.appendChild(s);
+    customElements.whenDefined('math-read-aloud-player').then(function () {
+        var p = document.createElement('math-read-aloud-player');
+        p.setAttribute('narration', 'tts');
+        p.setAttribute('lang', document.documentElement.lang || 'en');
+        var host = document.querySelector('main') || document.body;
+        while (host.firstChild) p.appendChild(host.firstChild);
+        host.appendChild(p);
+    });
+})();
+```
+
+Then open a math page, click the bookmark, and press Space. `E` reads equations only, `R`
+replays the current equation and `?` lists the shortcuts.
+
+Two limits are worth knowing before relying on it:
+
+- The host must send `Access-Control-Allow-Origin`, for the reason above. `npm run start:prod`
+  and the Railway deployment do; a bare `python3 -m http.server` does not, and the bookmark
+  then does nothing visible.
+- A page with a Content-Security-Policy that omits the player origin from `script-src` blocks
+  the bundle. The bookmarklet cannot work around that, and the page's console shows the
+  refusal.
+
+`tests/bm.integration.html` runs the bookmarklet body against a page with no ids and asserts
+that the element upgrades, derives four segments and keeps the authored math id.
 
 ### Deferred MathCAT wasm
 

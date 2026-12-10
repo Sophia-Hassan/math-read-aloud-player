@@ -295,6 +295,83 @@
                 ok('english play label', sr.getElementById('play-btn').getAttribute('aria-label') === 'Play');
                 ok('english settings heading', sr.getElementById('settings-heading').textContent === 'Speech settings');
 
+                // the equation pause must not duplicate the main pause in the toolbar.
+                const mathPause = sr.getElementById('math-pause-btn');
+                const mathReplay = sr.getElementById('math-replay-btn');
+                ok('equation pause hidden at rest', mathPause.hidden === true);
+                ok('equation pause not rendered at rest', getComputedStyle(mathPause).display === 'none');
+                ok('equation replay stays available', mathReplay.hidden === false);
+                el.setMathControlsEnabled(true);
+                ok('equation pause appears during equation speech', mathPause.hidden === false);
+                ok('equation pause renders during equation speech', getComputedStyle(mathPause).display !== 'none');
+                el.setMathControlsEnabled(false);
+                ok('equation pause hides again', mathPause.hidden === true);
+
+                // reusability: the element must not invent an audio source of its own.
+                const bare = document.createElement('math-read-aloud-player');
+                bare.setAttribute('narration', 'tts');
+                document.body.appendChild(bare);
+                await wait(300);
+                ok('no built-in audio source', bare.collectAudioSources().length === 0);
+                ok('bare element has no audio src', !bare.audio.getAttribute('src'));
+                ok('bare element falls back to tts', bare.narrationMode === 'tts');
+                ok(
+                    'no stream derives a timeline from the content',
+                    (() => {
+                        const derived = document.createElement('math-read-aloud-player');
+                        derived.setAttribute('narration', 'tts');
+                        derived.innerHTML = '<p id="d1">One.</p><math id="d2"><mi>x</mi></math><p id="d3">Three.</p>';
+                        document.body.appendChild(derived);
+                        const ids = derived.segments.map((s) => s.id).join(',');
+                        const types = derived.segments.map((s) => s.type).join(',');
+                        derived.remove();
+                        return ids === 'd1,d2,d3' && types === 'text,math,text';
+                    })(),
+                );
+                ok(
+                    'ids are only required on the math',
+                    (() => {
+                        const derived = document.createElement('math-read-aloud-player');
+                        derived.setAttribute('narration', 'tts');
+                        derived.innerHTML =
+                            '<p>Intro text.</p><math id="only-math"><mi>y</mi></math><p>Outro text.</p>';
+                        document.body.appendChild(derived);
+                        const types = derived.segments.map((s) => s.type).join(',');
+                        const ids = derived.segments.map((s) => s.id);
+                        const generated = ids.filter((id) => id.startsWith('readaloud-block-')).length;
+                        const mathId = derived.segments.find((s) => s.type === 'math')?.id;
+                        derived.remove();
+                        return types === 'text,math,text' && generated === 2 && mathId === 'only-math';
+                    })(),
+                );
+                ok(
+                    'a paragraph does not swallow its equation text',
+                    (() => {
+                        const derived = document.createElement('math-read-aloud-player');
+                        derived.setAttribute('narration', 'tts');
+                        derived.innerHTML = '<p id="mix">Solve <math id="mm"><mi>a</mi></math> now.</p>';
+                        document.body.appendChild(derived);
+                        const paragraph = derived.findById('mix');
+                        const spoken = derived.blockSpeechText(paragraph);
+                        const types = derived.segments.map((s) => s.type).join(',');
+                        derived.remove();
+                        return spoken === 'Solve now.' && types === 'text,math';
+                    })(),
+                );
+                ok(
+                    'legacy source label is the file name',
+                    (() => {
+                        bare.setAttribute('audio-src', 'https://cdn.example/lesson-7.mp3');
+                        return bare.collectAudioSources()[0].label === 'lesson-7.mp3';
+                    })(),
+                );
+                ok(
+                    'data url is not versioned',
+                    bare.versionedAssetUrl('data:audio/mpeg;base64,AAAA') === 'data:audio/mpeg;base64,AAAA',
+                );
+                ok('http url is versioned', bare.versionedAssetUrl('https://cdn.example/a.mp3').includes('v='));
+                bare.remove();
+
                 document.getElementById('result').textContent = out.join('\n');
                 document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';
             });

@@ -77,6 +77,12 @@ Build the bundle, then host `dist/` anywhere that serves `.wasm` as `application
 npm run build
 ```
 
+`dist/` holds the library (`player-component.js`, `mathcat_bg.wasm`, `Rules/`,
+`stream.schema.json`, `manifest.json`). The demo pages and their media are built separately
+into `dist/demo/`, so nothing in the library points at a particular audio file:
+`demo/index.html` is the recorded-narration demo, `demo/drop-in.html` is the zero-asset demo
+(browser speech, no stream, no audio file).
+
 A host page on a different origin loads it with one module script and one element:
 
 ```html
@@ -193,9 +199,20 @@ blocks through a roving tabindex. The active block carries `aria-current="true"`
 | `moss-manifest-src`, `moss-codec-src` | Experimental neural engine assets.                               |
 | `sus`                                 | `end` shows the SUS questionnaire once the document is finished. |
 
-`<source slot="audio" src="…" label="…">` children offer several narrations; the first is
+`<source slot="audio" src="..." label="...">` children offer several narrations; the first is
 the default. `audio-src`, `marked-stream-src` and `build-version` are observed, so changing
 them at runtime reloads the player.
+
+The element has no built-in media: it never requests `audio.mp3` or `stream.json` on its own.
+Give it a `marked-stream-src`, an `audio-src` or a slotted `<source>`, or set
+`narration="tts"` to speak the page with browser speech and no audio file at all. With no
+`marked-stream-src`, the player derives a timeline from the content: paragraphs, list items,
+headings, table cells, quotes and `<math>` elements become one segment each in document
+order. Only the equations need an `id`; any other block gets a stable generated one
+(`readaloud-block-N`) so it can still be highlighted and seeked. A paragraph that contains
+MathML is spoken without the equation's text, and the equation is read by the math reader
+as its own segment. A missing source is reported on the console and in the event log, not
+read aloud.
 
 ## Events
 
@@ -231,7 +248,8 @@ Research events: `first_adjustment` (once, with `ms_to_first_adjustment` and
 - `prefers-reduced-motion` turns off smooth scrolling and transitions.
 
 See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) for the WCAG 2.1 AA conformance table
-and the assistive-technology test matrix.
+and the assistive-technology test matrix, and [docs/deck.html](docs/deck.html) for the
+five-slide project presentation.
 
 ## Marked stream
 

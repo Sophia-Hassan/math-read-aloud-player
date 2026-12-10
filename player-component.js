@@ -217,6 +217,8 @@ class MathReadAloudPlayer extends HTMLElement {
                     cursor: pointer;
                     transition: background-color 0.2s, transform 0.1s;
                 }
+                /* hidden must beat the flex display above, or a hidden control still shows. */
+                button[hidden] { display: none !important; }
                 button:hover { background: var(--btn-hover); }
                 button:active { transform: scale(0.95); }
                 button:focus-visible { outline: 3px solid var(--accent-color); outline-offset: 2px; }
@@ -436,8 +438,9 @@ class MathReadAloudPlayer extends HTMLElement {
                 <button id="math-replay-btn" aria-label="Replay current equation" title="Replay current equation" data-i18n-aria="replayEquation" data-i18n-title="replayEquation" disabled>
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
                 </button>
-                <button id="math-pause-btn" aria-label="Pause equation speech" aria-pressed="false" title="Pause equation speech" data-i18n-aria="pauseEquation" data-i18n-title="pauseEquation" disabled>
-                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+                <!-- equation pause is only shown while an equation is being spoken, so it never duplicates the main pause. -->
+                <button id="math-pause-btn" aria-label="Pause equation speech" aria-pressed="false" title="Pause equation speech" data-i18n-aria="pauseEquation" data-i18n-title="pauseEquation" hidden>
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM9 8h2v8H9zm4 0h2v8h-2z"/></svg>
                 </button>
                 
                 <div class="progress-container">
@@ -876,12 +879,13 @@ class MathReadAloudPlayer extends HTMLElement {
         });
         const legacy = this.getAttribute('audio-src');
         if (!sources.length && legacy) {
-            sources.push({ src: legacy, label: 'Default', type: '', lang: '' });
+            // the label comes from the file name, so an embedder's track is not mislabelled "Default".
+            sources.push({ src: legacy, label: legacy.split('/').pop() || legacy, type: '', lang: '' });
         }
         // fall back to metadata.audio.src from the marked stream.
         const metaSrc = this.streamMetadata?.audio?.src;
         if (!sources.length && typeof metaSrc === 'string' && metaSrc) {
-            sources.push({ src: metaSrc, label: 'Default', type: '', lang: '' });
+            sources.push({ src: metaSrc, label: metaSrc.split('/').pop() || metaSrc, type: '', lang: '' });
         }
         return sources;
     }
@@ -940,7 +944,7 @@ class MathReadAloudPlayer extends HTMLElement {
             return;
         }
 
-        const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
+        const text = this.blockSpeechText(element);
         if (!text) {
             this.speakTtsSegment(index + 1);
             return;
@@ -1072,7 +1076,8 @@ class MathReadAloudPlayer extends HTMLElement {
             return;
         }
         if (!this.audioSources.length) {
-            this.announce(this.t('noAudioSource'));
+            // a missing source is the embedder's configuration problem, not something to read aloud on page load.
+            console.warn('math-read-aloud-player: no audio source was provided.');
             this.logEvent('audio_source_missing');
             return;
         }
@@ -1137,8 +1142,9 @@ class MathReadAloudPlayer extends HTMLElement {
     async loadStream() {
         const url = this.getAttribute('marked-stream-src');
         if (!url) {
-            this.announce(this.t('noMarkedStream'));
-            this.logEvent('stream_missing');
+            // no timeline is a valid setup: derive one from the content so TTS mode works on any page.
+            this.segments = this.deriveSegmentsFromContent();
+            this.logEvent('stream_derived', { segments: this.segments.length });
             return;
         }
         try {
@@ -1153,7 +1159,7 @@ class MathReadAloudPlayer extends HTMLElement {
             warnings.forEach((warning) => console.warn(`Marked stream: ${warning}`));
             if (errors.length) {
                 console.error('Marked stream rejected:', errors);
-                this.segments = [];
+                this.segments = this.canDeriveSegments() ? this.deriveSegmentsFromContent() : [];
                 this.announce(this.t('streamInvalid'));
                 this.logEvent('stream_invalid', { errors: errors.slice(0, 5) });
                 return;
@@ -1162,10 +1168,59 @@ class MathReadAloudPlayer extends HTMLElement {
             this.logEvent('stream_loaded', { segments: segments.length, warnings: warnings.length });
         } catch (error) {
             console.error('Failed to load JSON:', error);
-            this.segments = [];
+            // a broken timeline must not leave a dead player when browser speech can still read the page.
+            this.segments = this.canDeriveSegments() ? this.deriveSegmentsFromContent() : [];
             this.announce(this.t('streamLoadFailed'));
             this.logEvent('stream_load_failed', { error: String(error).slice(0, 200) });
         }
+    }
+
+    // a derived timeline only makes sense for browser speech; a recording needs real timestamps.
+    canDeriveSegments() {
+        return (
+            String(this.getAttribute('narration') || '').toLowerCase() === 'tts' || !this.collectAudioSources().length
+        );
+    }
+
+    // without a marked stream, every block becomes a segment in document order, which is all TTS mode needs.
+    deriveSegmentsFromContent() {
+        return this.collectContentBlocks().map((element, index) => ({
+            id: this.ensureBlockId(element, index),
+            type: element.localName === 'math' ? 'math' : 'text',
+            start: index,
+            end: index + 1,
+        }));
+    }
+
+    // block-level candidates in document order; an inner block wins over its container, but math always keeps its own segment.
+    collectContentBlocks() {
+        const selector = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, dt, dd, pre, td, th, math';
+        const candidates = Array.from(this.querySelectorAll(selector)).filter(
+            (element) => !element.closest('.readaloud-desc'),
+        );
+        return candidates.filter((element) => {
+            if (element.localName === 'math') return true;
+            const parent = element.parentElement?.closest(selector);
+            return !parent || !candidates.includes(parent);
+        });
+    }
+
+    // a page only needs ids on its equations; anything else gets a stable generated one so it can be highlighted and seeked.
+    ensureBlockId(element, index) {
+        if (element.id) return element.id;
+        let id = `readaloud-block-${index + 1}`;
+        while (this.querySelector(`#${CSS.escape(id)}`)) id = `${id}-x`;
+        element.id = id;
+        return id;
+    }
+
+    // spoken text for a block, with equations left to the math reader instead of being spelled out as raw markup text.
+    blockSpeechText(element) {
+        const collapse = (node) => (node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!element.querySelector('math')) return collapse(element);
+        const clone = element.cloneNode(true);
+        clone.querySelectorAll('math').forEach((math) => math.remove());
+        return collapse(clone);
     }
 
     validateStream(data) {
@@ -1179,6 +1234,8 @@ class MathReadAloudPlayer extends HTMLElement {
     // append the build stamp to an asset URL without duplicating it.
     versionedAssetUrl(src) {
         const url = new URL(src, document.baseURI);
+        // data: and blob: sources carry their payload in the URL, so a query string would corrupt them.
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return url.toString();
         url.searchParams.set('v', this.buildVersion);
         return url.toString();
     }
@@ -1698,7 +1755,11 @@ class MathReadAloudPlayer extends HTMLElement {
     // math-only pause and replay.
     setMathControlsEnabled(enabled) {
         if (this.mathReplayBtn) this.mathReplayBtn.disabled = !enabled;
-        if (this.mathPauseBtn) this.mathPauseBtn.disabled = !enabled;
+        if (this.mathPauseBtn) {
+            this.mathPauseBtn.disabled = !enabled;
+            // the pause is only meaningful mid-equation; hiding it keeps a single pause in the bar.
+            this.mathPauseBtn.hidden = !enabled;
+        }
     }
 
     setMathPaused(paused) {
@@ -1756,6 +1817,11 @@ class MathReadAloudPlayer extends HTMLElement {
     finishMathSpeech(segment, isReplay = false) {
         this.isSpeakingMath = false;
         this.setMathPaused(false);
+        // equation speech is over, so the equation pause goes away; replay stays available for the last equation.
+        if (this.mathPauseBtn) {
+            this.mathPauseBtn.hidden = true;
+            this.mathPauseBtn.disabled = true;
+        }
         // drop any pending gap timer or watchdog from the chunk queue.
         if (this.mathSpeechCtx) {
             if (this.mathSpeechCtx.timer) clearTimeout(this.mathSpeechCtx.timer);

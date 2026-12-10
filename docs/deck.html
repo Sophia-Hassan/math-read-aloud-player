@@ -1,0 +1,930 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Math, Read Aloud</title>
+        <meta
+            name="description"
+            content="Five slides on a web component that reads math pages aloud: user story, use case, architecture, testing, timeline, testers and a live bookmarklet demo."
+        />
+        <style>
+            :root {
+                /* one column, mono eyebrows, serif display over sans body, deep teal accent on cool paper */
+                --paper: #f4f6f5;
+                --panel: #ffffff;
+                --ink: #13181a;
+                --ink-soft: #4c5659;
+                --rule: #d5dcda;
+                --accent: #0b6b5f;
+                --accent-wash: #dceae6;
+                --font-display: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+                --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+                --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+                --step-0: 15px;
+                --step-1: 17px;
+                --step-2: 21px;
+                --step-3: 28px;
+                --step-4: 40px;
+                --step-5: 60px;
+                color-scheme: light;
+            }
+            @media (prefers-color-scheme: dark) {
+                :root:not([data-theme='light']) {
+                    --paper: #0f1413;
+                    --panel: #161d1c;
+                    --ink: #e9efed;
+                    --ink-soft: #a3b0ad;
+                    --rule: #2b3533;
+                    --accent: #58d3b9;
+                    --accent-wash: #17302c;
+                    color-scheme: dark;
+                }
+            }
+            :root[data-theme='dark'] {
+                --paper: #0f1413;
+                --panel: #161d1c;
+                --ink: #e9efed;
+                --ink-soft: #a3b0ad;
+                --rule: #2b3533;
+                --accent: #58d3b9;
+                --accent-wash: #17302c;
+                color-scheme: dark;
+            }
+
+            *,
+            *::before,
+            *::after {
+                box-sizing: border-box;
+            }
+            html {
+                scroll-behavior: smooth;
+            }
+            body {
+                margin: 0;
+                background: var(--paper);
+                color: var(--ink);
+                font-family: var(--font-body);
+                font-size: var(--step-1);
+                line-height: 1.6;
+                -webkit-font-smoothing: antialiased;
+            }
+            h1,
+            h2,
+            h3 {
+                font-family: var(--font-display);
+                font-weight: 600;
+                letter-spacing: -0.015em;
+                text-wrap: balance;
+                margin: 0;
+            }
+            p {
+                margin: 0;
+            }
+            a {
+                color: var(--accent);
+                text-underline-offset: 3px;
+            }
+            :focus-visible {
+                outline: 3px solid var(--accent);
+                outline-offset: 3px;
+                border-radius: 2px;
+            }
+
+            .slide {
+                min-height: 100svh;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                padding-block: clamp(44px, 7vh, 88px);
+                padding-inline: clamp(20px, 5vw, 64px);
+            }
+            .slide-inner {
+                width: 100%;
+                max-width: 1080px;
+                margin-inline: auto;
+                display: flex;
+                flex-direction: column;
+                gap: clamp(18px, 2.6vh, 30px);
+                min-width: 0;
+            }
+            .slide + .slide {
+                border-top: 1px solid var(--rule);
+            }
+
+            .eyebrow {
+                display: flex;
+                align-items: baseline;
+                gap: 14px;
+                font-family: var(--font-mono);
+                font-size: 12px;
+                letter-spacing: 0.13em;
+                text-transform: uppercase;
+                color: var(--ink-soft);
+            }
+            .eyebrow .num {
+                color: var(--accent);
+                font-variant-numeric: tabular-nums;
+            }
+            .eyebrow .rule {
+                flex: 1;
+                height: 1px;
+                background: var(--rule);
+            }
+
+            h1 {
+                font-size: clamp(38px, 6.2vw, var(--step-5));
+                line-height: 1.03;
+            }
+            h2 {
+                font-size: clamp(26px, 3.8vw, var(--step-4));
+                line-height: 1.1;
+            }
+            h3 {
+                font-size: var(--step-2);
+                line-height: 1.25;
+            }
+            .lede {
+                font-size: clamp(18px, 2.1vw, var(--step-2));
+                line-height: 1.5;
+                color: var(--ink-soft);
+                max-width: 36em;
+            }
+            .muted {
+                color: var(--ink-soft);
+            }
+            .mono {
+                font-family: var(--font-mono);
+                font-size: 13px;
+                letter-spacing: 0.02em;
+            }
+
+            .quote {
+                border-inline-start: 3px solid var(--accent);
+                padding-inline-start: clamp(16px, 2vw, 24px);
+                font-family: var(--font-display);
+                font-size: clamp(19px, 2.3vw, 24px);
+                line-height: 1.45;
+                max-width: 34em;
+            }
+            .quote cite {
+                display: block;
+                margin-top: 10px;
+                font-family: var(--font-mono);
+                font-size: 12px;
+                font-style: normal;
+                letter-spacing: 0.1em;
+                text-transform: uppercase;
+                color: var(--ink-soft);
+            }
+
+            .facts {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 10px 28px;
+                padding-top: 6px;
+                border-top: 1px solid var(--rule);
+                font-family: var(--font-mono);
+                font-size: 13px;
+                color: var(--ink-soft);
+            }
+            .facts b {
+                color: var(--ink);
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+            }
+
+            .cols {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+                gap: clamp(20px, 3vw, 40px);
+                min-width: 0;
+            }
+            .cols > * {
+                min-width: 0;
+            }
+            .stack {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+                min-width: 0;
+            }
+            .label {
+                font-family: var(--font-mono);
+                font-size: 11px;
+                letter-spacing: 0.14em;
+                text-transform: uppercase;
+                color: var(--accent);
+            }
+
+            ul.plain {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+            ul.plain li {
+                display: grid;
+                grid-template-columns: auto 1fr;
+                gap: 12px;
+                align-items: baseline;
+            }
+            ul.plain li .k {
+                font-family: var(--font-mono);
+                font-size: 12px;
+                color: var(--accent);
+                font-variant-numeric: tabular-nums;
+            }
+
+            .flow {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                align-items: stretch;
+            }
+            .node {
+                flex: 1 1 150px;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                padding: 12px 14px;
+                background: var(--panel);
+                border: 1px solid var(--rule);
+                border-radius: 3px;
+            }
+            .node .node-k {
+                font-family: var(--font-mono);
+                font-size: 11px;
+                color: var(--accent);
+                letter-spacing: 0.1em;
+            }
+            .node strong {
+                font-size: var(--step-0);
+                line-height: 1.3;
+            }
+            .node span:last-child {
+                font-size: 13px;
+                line-height: 1.4;
+                color: var(--ink-soft);
+            }
+            .arrow {
+                align-self: center;
+                color: var(--ink-soft);
+                font-family: var(--font-mono);
+                font-size: 14px;
+            }
+
+            .stats {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+                gap: 18px 28px;
+            }
+            .stat {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+                min-width: 0;
+            }
+            .stat b {
+                font-family: var(--font-mono);
+                font-size: clamp(24px, 3vw, 32px);
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+                letter-spacing: -0.02em;
+                line-height: 1.1;
+            }
+            .stat span {
+                font-size: 13px;
+                color: var(--ink-soft);
+                line-height: 1.4;
+            }
+
+            ol.timeline {
+                list-style: none;
+                margin: 0;
+                padding: 0 0 0 18px;
+                border-inline-start: 1px solid var(--rule);
+                display: flex;
+                flex-direction: column;
+                gap: 16px;
+            }
+            ol.timeline li {
+                position: relative;
+                display: grid;
+                grid-template-columns: 96px 1fr;
+                gap: 14px;
+                align-items: baseline;
+            }
+            ol.timeline li::before {
+                content: '';
+                position: absolute;
+                inset-inline-start: -22px;
+                top: 0.55em;
+                width: 7px;
+                height: 7px;
+                border-radius: 50%;
+                background: var(--accent);
+            }
+            ol.timeline .when {
+                font-family: var(--font-mono);
+                font-size: 12px;
+                color: var(--ink-soft);
+                font-variant-numeric: tabular-nums;
+            }
+            ol.timeline .what {
+                font-size: var(--step-0);
+                line-height: 1.45;
+            }
+
+            .chips {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .chip {
+                font-family: var(--font-mono);
+                font-size: 12px;
+                padding: 5px 10px;
+                border: 1px solid var(--rule);
+                border-radius: 999px;
+                color: var(--ink-soft);
+                background: var(--panel);
+                white-space: nowrap;
+            }
+            .chip.pending {
+                border-style: dashed;
+            }
+
+            pre.code {
+                margin: 0;
+                padding: 16px 18px;
+                background: var(--panel);
+                border: 1px solid var(--rule);
+                border-radius: 3px;
+                overflow-x: auto;
+                font-family: var(--font-mono);
+                font-size: 12px;
+                line-height: 1.65;
+                color: var(--ink);
+                tab-size: 2;
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+            }
+            .code-row {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 12px;
+            }
+            button.copy {
+                font: inherit;
+                font-family: var(--font-mono);
+                font-size: 12px;
+                letter-spacing: 0.06em;
+                text-transform: uppercase;
+                padding: 8px 14px;
+                min-height: 40px;
+                color: var(--paper);
+                background: var(--accent);
+                border: 1px solid var(--accent);
+                border-radius: 3px;
+                cursor: pointer;
+            }
+            button.copy:hover {
+                opacity: 0.9;
+            }
+            .copy-status {
+                font-family: var(--font-mono);
+                font-size: 12px;
+                color: var(--ink-soft);
+            }
+
+            ol.steps {
+                margin: 0;
+                padding: 0;
+                list-style: none;
+                counter-reset: step;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+            ol.steps li {
+                counter-increment: step;
+                display: grid;
+                grid-template-columns: 26px 1fr;
+                gap: 10px;
+                font-size: var(--step-0);
+                line-height: 1.5;
+            }
+            ol.steps li::before {
+                content: counter(step);
+                font-family: var(--font-mono);
+                font-size: 12px;
+                color: var(--accent);
+                padding-top: 2px;
+            }
+
+            ul.sources {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+                gap: 10px 28px;
+                font-size: 13px;
+                line-height: 1.45;
+                color: var(--ink-soft);
+            }
+            ul.sources b {
+                color: var(--ink);
+                font-weight: 600;
+            }
+
+            .pager {
+                position: fixed;
+                inset-block-end: 18px;
+                inset-inline-end: 18px;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                padding: 6px;
+                background: var(--panel);
+                border: 1px solid var(--rule);
+                border-radius: 999px;
+                z-index: 10;
+            }
+            .pager button {
+                font: inherit;
+                font-family: var(--font-mono);
+                font-size: 13px;
+                width: 34px;
+                height: 34px;
+                display: grid;
+                place-items: center;
+                color: var(--ink);
+                background: transparent;
+                border: 0;
+                border-radius: 50%;
+                cursor: pointer;
+            }
+            .pager button:hover {
+                background: var(--accent-wash);
+            }
+            .pager .count {
+                font-family: var(--font-mono);
+                font-size: 12px;
+                font-variant-numeric: tabular-nums;
+                color: var(--ink-soft);
+                padding-inline: 6px;
+            }
+            .dots {
+                display: flex;
+                gap: 4px;
+                padding-inline: 4px;
+            }
+            .pager .dot {
+                width: 8px;
+                height: 8px;
+                padding: 0;
+                border-radius: 50%;
+                border: 1px solid var(--ink-soft);
+                background: transparent;
+                cursor: pointer;
+            }
+            .pager .dot[aria-current='true'] {
+                background: var(--accent);
+                border-color: var(--accent);
+            }
+
+            /* with JS the deck shows one slide at a time; without it every slide stays readable */
+            .js .slide {
+                display: none;
+            }
+            .js .slide.is-active {
+                display: flex;
+            }
+            .js .slide + .slide {
+                border-top: 0;
+            }
+            @media (prefers-reduced-motion: no-preference) {
+                .js .slide.is-active .slide-inner {
+                    animation: rise 260ms ease-out both;
+                }
+                @keyframes rise {
+                    from {
+                        transform: translateY(6px);
+                    }
+                    to {
+                        transform: none;
+                    }
+                }
+            }
+
+            @media (max-width: 720px) {
+                .arrow {
+                    display: none;
+                }
+                .node {
+                    flex: 1 1 100%;
+                }
+                ol.timeline li {
+                    grid-template-columns: 1fr;
+                    gap: 2px;
+                }
+                .pager {
+                    inset-block-end: 10px;
+                    inset-inline-end: 10px;
+                }
+                .pager .dots {
+                    display: none;
+                }
+            }
+
+            @media print {
+                .pager {
+                    display: none;
+                }
+                .js .slide {
+                    display: flex !important;
+                }
+                .slide {
+                    min-height: auto;
+                    page-break-after: always;
+                    break-after: page;
+                }
+                .slide:last-child {
+                    page-break-after: auto;
+                }
+            }
+        </style>
+        <script>
+            document.documentElement.classList.add('js');
+        </script>
+    </head>
+    <body>
+        <main class="deck" id="deck">
+            <section class="slide is-active" id="s1" aria-labelledby="s1-title">
+                <div class="slide-inner">
+                    <p class="eyebrow">
+                        <span class="num">01</span>
+                        <span>User story</span>
+                        <span class="rule" aria-hidden="true"></span>
+                        <span>v1.1.0</span>
+                    </p>
+                    <h1 id="s1-title">Math, read aloud</h1>
+                    <p class="lede">
+                        A web component that reads a math page the way a teacher would: the prose in a human voice, each
+                        equation verbalized by MathCAT, and the highlight following both.
+                    </p>
+                    <blockquote class="quote">
+                        As a blind student revising for an exam, I want the equation read in the same breath as the
+                        sentence around it, so that I do not have to leave the page to find out what it says.
+                        <cite>The reader this is built for</cite>
+                    </blockquote>
+                    <div class="facts">
+                        <span><b>12</b> commits</span>
+                        <span><b>230</b> browser assertions</span>
+                        <span><b>31</b> unit tests</span>
+                        <span>chrome in <b>English</b> and <b>Arabic</b></span>
+                        <span>content verified in <b>English</b>, <b>Arabic</b>, <b>Polish</b></span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="slide" id="s2" aria-labelledby="s2-title">
+                <div class="slide-inner">
+                    <p class="eyebrow">
+                        <span class="num">02</span>
+                        <span>Use case and benefits</span>
+                        <span class="rule" aria-hidden="true"></span>
+                        <span>Who it serves</span>
+                    </p>
+                    <h2 id="s2-title">Three readers, one element</h2>
+                    <div class="cols">
+                        <div class="stack">
+                            <span class="label">Use case</span>
+                            <ul class="plain">
+                                <li>
+                                    <span class="k">01</span>
+                                    <span
+                                        ><strong>Exam revision, blind.</strong> <code>E</code> reads equations only,
+                                        <code>R</code> replays the current one, the Exam profile sets verbose speech at
+                                        0.75×.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="k">02</span>
+                                    <span
+                                        ><strong>Skimming, low vision.</strong> Terse verbosity at 1.5×, underline
+                                        highlight so the cue is not colour alone.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="k">03</span>
+                                    <span
+                                        ><strong>Arabic learner.</strong> MathCAT ships no Arabic rules, so a local
+                                        verbalizer reads the equation and the chrome runs right to left.</span
+                                    >
+                                </li>
+                            </ul>
+                        </div>
+                        <div class="stack">
+                            <span class="label">Benefits</span>
+                            <ul class="plain">
+                                <li>
+                                    <span class="k">→</span>
+                                    <span
+                                        >One element on any page. With no audio file and no timeline, the player derives
+                                        its segments from the DOM; only the equations need an <code>id</code>.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="k">→</span>
+                                    <span
+                                        >Recorded narration stays optional. The same element plays a marked stream when
+                                        one is supplied.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="k">→</span>
+                                    <span
+                                        >Screen readers get the same words the voice speaks, through
+                                        <code>aria-describedby</code> on each equation.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="k">→</span>
+                                    <span
+                                        >Keyboard complete, and single-key shortcuts can be switched off for WCAG
+                                        2.1.4.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="k">→</span>
+                                    <span
+                                        >4.3 MiB of MathCAT wasm is fetched at the first equation, not at page
+                                        load.</span
+                                    >
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="slide" id="s3" aria-labelledby="s3-title">
+                <div class="slide-inner">
+                    <p class="eyebrow">
+                        <span class="num">03</span>
+                        <span>Architecture and testing</span>
+                        <span class="rule" aria-hidden="true"></span>
+                        <span>Rough overview</span>
+                    </p>
+                    <h2 id="s3-title">Five stages, one custom element</h2>
+                    <ol class="flow">
+                        <li class="node">
+                            <span class="node-k">01</span>
+                            <strong>Host page</strong>
+                            <span>Your HTML and MathML, ids on the equations</span>
+                        </li>
+                        <li class="arrow" aria-hidden="true">→</li>
+                        <li class="node">
+                            <span class="node-k">02</span>
+                            <strong>Component</strong>
+                            <span>Shadow-DOM toolbar, settings, keyboard</span>
+                        </li>
+                        <li class="arrow" aria-hidden="true">→</li>
+                        <li class="node">
+                            <span class="node-k">03</span>
+                            <strong>Timeline</strong>
+                            <span>Marked stream, or derived from the DOM</span>
+                        </li>
+                        <li class="arrow" aria-hidden="true">→</li>
+                        <li class="node">
+                            <span class="node-k">04</span>
+                            <strong>MathCAT</strong>
+                            <span>Rust/WASM, fetched at the first equation</span>
+                        </li>
+                        <li class="arrow" aria-hidden="true">→</li>
+                        <li class="node">
+                            <span class="node-k">05</span>
+                            <strong>Speech and highlight</strong>
+                            <span>Browser voice or recorded audio; block, sentence, word</span>
+                        </li>
+                    </ol>
+                    <div class="stack">
+                        <span class="label">Testing</span>
+                        <div class="stats">
+                            <div class="stat">
+                                <b>31</b><span>unit tests, <code>node --test</code></span>
+                            </div>
+                            <div class="stat"><b>230</b><span>browser assertions, 6 pages</span></div>
+                            <div class="stat"><b>14</b><span>cross-origin assertions</span></div>
+                            <div class="stat"><b>39.4</b><span>KiB gzip initial load</span></div>
+                        </div>
+                        <p class="muted mono">headless Chromium · ESLint clean · 1 MiB budget enforced by the build</p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="slide" id="s4" aria-labelledby="s4-title">
+                <div class="slide-inner">
+                    <p class="eyebrow">
+                        <span class="num">04</span>
+                        <span>Timeline and testers</span>
+                        <span class="rule" aria-hidden="true"></span>
+                        <span>Where it stands</span>
+                    </p>
+                    <h2 id="s4-title">Built in two rounds, unverified by a screen reader</h2>
+                    <div class="cols">
+                        <div class="stack">
+                            <span class="label">Timeline</span>
+                            <ol class="timeline">
+                                <li>
+                                    <span class="when">2026-11-05</span>
+                                    <span class="what"
+                                        >First commit: the element, the marked stream, the demo page.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="when">2026-12-08</span>
+                                    <span class="what"
+                                        >Six commits: browser TTS mode, i18n and deferred wasm, Edge layout fix,
+                                        language-neutral shortcuts, accessibility checklist, shortcut switch and
+                                        presets.</span
+                                    >
+                                </li>
+                                <li>
+                                    <span class="when">2026-12-10</span>
+                                    <span class="what"
+                                        >Reusability round: no built-in media, timeline derived from the DOM, library
+                                        split from the demo, bookmarklet.</span
+                                    >
+                                </li>
+                            </ol>
+                        </div>
+                        <div class="stack">
+                            <span class="label">Testers still needed</span>
+                            <div class="chips">
+                                <span class="chip pending">NVDA · Firefox · Win 11</span>
+                                <span class="chip pending">NVDA · Chrome · Win 11</span>
+                                <span class="chip pending">JAWS · Chrome · Win 11</span>
+                                <span class="chip pending">Narrator · Edge · Win 11</span>
+                                <span class="chip pending">VoiceOver · Safari · macOS</span>
+                                <span class="chip pending">VoiceOver · Safari · iOS</span>
+                                <span class="chip pending">TalkBack · Chrome · Android</span>
+                                <span class="chip pending">Orca · Firefox · Linux</span>
+                            </div>
+                            <p class="muted">
+                                No manual assistive-technology session has been run yet, so
+                                <code>docs/ACCESSIBILITY.md</code> marks nothing as verified with a screen reader. Eight
+                                rows are waiting for a name and a date.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="slide" id="s5" aria-labelledby="s5-title">
+                <div class="slide-inner">
+                    <p class="eyebrow">
+                        <span class="num">05</span>
+                        <span>Demonstration</span>
+                        <span class="rule" aria-hidden="true"></span>
+                        <span>Live</span>
+                    </p>
+                    <h2 id="s5-title">One bookmarklet, any math page</h2>
+                    <p class="lede">
+                        The bookmarklet loads the bundle, wraps the page content in the player and switches to browser
+                        speech. Replace <code>YOUR-HOST</code> with the origin that serves <code>dist/</code>.
+                    </p>
+                    <div class="stack">
+                        <div class="code-row">
+                            <button class="copy" id="copy-bm" type="button">Copy bookmarklet</button>
+                            <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
+                        </div>
+                        <pre class="code" id="bm-code">
+javascript:(function(){if(window.__raLoaded)return;window.__raLoaded=1;var H='https://YOUR-HOST';var s=document.createElement('script');s.type='module';s.src=H+'/player-component.js';document.head.appendChild(s);customElements.whenDefined('math-read-aloud-player').then(function(){var p=document.createElement('math-read-aloud-player');p.setAttribute('narration','tts');p.setAttribute('lang',document.documentElement.lang||'en');var host=document.querySelector('main')||document.body;while(host.firstChild)p.appendChild(host.firstChild);host.appendChild(p);});})();</pre>
+                    </div>
+                    <div class="cols">
+                        <div class="stack">
+                            <span class="label">Run sheet</span>
+                            <ol class="steps">
+                                <li>Open a math page with ids on its equations, or the drop-in demo.</li>
+                                <li>Click the bookmarklet. The player appears with the page inside it.</li>
+                                <li>Press Space. Prose is spoken, then the equation is verbalized.</li>
+                                <li>Press E for equations only, R to replay, ? for the shortcut list.</li>
+                            </ol>
+                        </div>
+                        <div class="stack">
+                            <span class="label">Sources</span>
+                            <ul class="sources">
+                                <li>
+                                    <b>WCAG 2.1</b> — W3C Recommendation, 5 June 2018; SC 1.4.1, 2.1.4, 4.1.2, 4.1.3.
+                                </li>
+                                <li><b>MathCAT</b> — Neil Soiffer, Rust/WASM MathML verbalizer.</li>
+                                <li>
+                                    <b>CSS Custom Highlight API</b> — W3C CSS Working Group draft, sentence and word
+                                    cues.
+                                </li>
+                                <li><b>Web Speech API</b> — W3C Community Group, browser narration.</li>
+                                <li><b>SUS</b> — Brooke, J. (1996), <i>A quick and dirty usability scale</i>.</li>
+                                <li>
+                                    <b>Repository</b> — <code>FEATURES.md</code>, <code>docs/ACCESSIBILITY.md</code>,
+                                    <code>tests/</code>.
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <nav class="pager" aria-label="Slides">
+            <button type="button" id="prev" aria-label="Previous slide">←</button>
+            <span class="count" id="count">01 / 05</span>
+            <div class="dots" id="dots" role="group" aria-label="Go to slide"></div>
+            <button type="button" id="next" aria-label="Next slide">→</button>
+        </nav>
+
+        <script>
+            (function () {
+                const slides = Array.from(document.querySelectorAll('.slide'));
+                const dots = document.getElementById('dots');
+                const count = document.getElementById('count');
+                let index = 0;
+
+                slides.forEach((slide, i) => {
+                    const dot = document.createElement('button');
+                    dot.type = 'button';
+                    dot.className = 'dot';
+                    dot.setAttribute('aria-label', 'Slide ' + (i + 1));
+                    dot.addEventListener('click', () => show(i));
+                    dots.appendChild(dot);
+                });
+
+                function show(next) {
+                    index = Math.max(0, Math.min(slides.length - 1, next));
+                    slides.forEach((slide, i) => slide.classList.toggle('is-active', i === index));
+                    Array.from(dots.children).forEach((dot, i) =>
+                        dot.setAttribute('aria-current', i === index ? 'true' : 'false'),
+                    );
+                    count.textContent =
+                        String(index + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
+                    history.replaceState(null, '', '#' + (index + 1));
+                }
+
+                document.getElementById('prev').addEventListener('click', () => show(index - 1));
+                document.getElementById('next').addEventListener('click', () => show(index + 1));
+
+                document.addEventListener('keydown', (event) => {
+                    const tag = event.target?.tagName?.toLowerCase();
+                    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+                    if (event.ctrlKey || event.metaKey || event.altKey) return;
+                    if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === ' ') {
+                        event.preventDefault();
+                        show(index + 1);
+                    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        show(index - 1);
+                    } else if (event.key === 'Home') {
+                        event.preventDefault();
+                        show(0);
+                    } else if (event.key === 'End') {
+                        event.preventDefault();
+                        show(slides.length - 1);
+                    } else if (/^[1-9]$/.test(event.key)) {
+                        event.preventDefault();
+                        show(Number(event.key) - 1);
+                    }
+                });
+
+                const start = Number((location.hash || '').replace('#', ''));
+                show(Number.isInteger(start) && start >= 1 && start <= slides.length ? start - 1 : 0);
+
+                const copy = document.getElementById('copy-bm');
+                const status = document.getElementById('copy-status');
+                copy.addEventListener('click', async () => {
+                    const text = document.getElementById('bm-code').textContent.trim();
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        status.textContent = 'Copied. Paste it into a bookmark URL.';
+                    } catch (error) {
+                        const range = document.createRange();
+                        range.selectNodeContents(document.getElementById('bm-code'));
+                        const selection = window.getSelection();
+                        selection.removeAllRanges();
+                        selection.addRange(range);
+                        status.textContent = 'Selected. Press Ctrl+C to copy.';
+                    }
+                });
+            })();
+        </script>
+    </body>
+</html>

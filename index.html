@@ -77,6 +77,18 @@
             }
         </script>
         <script type="module" src="player-component.js"></script>
+        <style>
+            .demo-note {
+                border-inline-start: 4px solid #888;
+                padding-inline-start: 12px;
+                color: #444;
+            }
+            @media (prefers-color-scheme: dark) {
+                .demo-note {
+                    color: #bbb;
+                }
+            }
+        </style>
         <script type="importmap">
             {
                 "imports": {
@@ -154,12 +166,16 @@
         </style>
     </head>
     <body>
-        <math-read-aloud-player audio-src="audio.mp3" marked-stream-src="stream.json">
+        <math-read-aloud-player marked-stream-src="stream.json">
             <!-- FR-4.2: several audio sources per element; the first is the default. -->
             <source slot="audio" src="audio.mp3" label="Default narration" type="audio/mpeg" />
 
             <article>
                 <h1>Quadratic Equations</h1>
+                <p class="demo-note">
+                    Recorded narration with a marked stream. See <a href="drop-in.html">the drop-in demo</a> for a page
+                    with no audio file and no timeline.
+                </p>
                 <p id="p1">This is the first sentence. It will highlight first.</p>
 
                 <!-- English Math -->

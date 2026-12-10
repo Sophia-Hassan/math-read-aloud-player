@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Drop-in demo - no audio file, no timeline</title>
+        <style>
+            body {
+                font:
+                    16px/1.7 system-ui,
+                    sans-serif;
+                margin: 0 auto;
+                max-width: 46rem;
+                padding: 2rem 1rem 12rem;
+            }
+            h1 {
+                font-size: 1.5rem;
+            }
+            math {
+                font-size: 1.4rem;
+            }
+            .note {
+                border-inline-start: 4px solid #888;
+                padding-inline-start: 12px;
+                color: #444;
+            }
+            @media (prefers-color-scheme: dark) {
+                body {
+                    background: #121212;
+                    color: #f0f0f0;
+                }
+                .note {
+                    color: #bbb;
+                    border-color: #888;
+                }
+            }
+        </style>
+        <script type="module" src="player-component.js"></script>
+    </head>
+    <body>
+        <h1>Drop-in demo</h1>
+        <p class="note">
+            This page ships no audio file and no marked stream. The player derives its timeline from the content and
+            speaks it with browser speech, so the only requirement is an <code>id</code> on each equation. See
+            <a href="index.html">the recorded-narration demo</a> for the audio path.
+        </p>
+
+        <math-read-aloud-player narration="tts" lang="en">
+            <article>
+                <h2>Pythagoras</h2>
+                <p>
+                    In a right triangle the square of the hypotenuse equals the sum of the squares of the other two
+                    sides.
+                </p>
+                <math id="drop-m1" display="block" lang="en">
+                    <msup><mi>a</mi><mn>2</mn></msup>
+                    <mo>+</mo>
+                    <msup><mi>b</mi><mn>2</mn></msup>
+                    <mo>=</mo>
+                    <msup><mi>c</mi><mn>2</mn></msup>
+                </math>
+                <p>
+                    A paragraph may also contain an inline equation, such as
+                    <math id="drop-m2"
+                        ><mi>c</mi><mo>=</mo
+                        ><msqrt
+                            ><msup><mi>a</mi><mn>2</mn></msup
+                            ><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup></msqrt
+                        ></math
+                    >, and the equation is read by the math reader instead of being spelled out as markup.
+                </p>
+                <h2>Rearranging</h2>
+                <p>Solving for one leg gives the next equation.</p>
+                <math id="drop-m3" display="block" lang="en">
+                    <mi>a</mi>
+                    <mo>=</mo>
+                    <msqrt
+                        ><msup><mi>c</mi><mn>2</mn></msup
+                        ><mo>-</mo><msup><mi>b</mi><mn>2</mn></msup></msqrt
+                    >
+                </math>
+                <p>None of the paragraphs above carry an id; only the three equations do.</p>
+            </article>
+        </math-read-aloud-player>
+    </body>
+</html>

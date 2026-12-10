@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>bookmarklet probe</title>
+    </head>
+    <body>
+        <main>
+            <h1>Derivatives</h1>
+            <p>The derivative of a power is the exponent times the power one lower.</p>
+            <math id="bm-m1" display="block"
+                ><mi>d</mi><mo>/</mo><mi>d</mi><mi>x</mi><mo>&#x2061;</mo><msup><mi>x</mi><mi>n</mi></msup
+                ><mo>=</mo><mi>n</mi
+                ><msup
+                    ><mi>x</mi><mrow><mi>n</mi><mo>-</mo><mn>1</mn></mrow></msup
+                ></math
+            >
+            <p>This paragraph has no id and must still be read.</p>
+        </main>
+        <pre id="result">running</pre>
+        <script>
+            const out = [];
+            const ok = (n, c, x) => out.push(`${c ? 'PASS' : 'FAIL'} ${n}${x ? ' :: ' + x : ''}`);
+            const H = location.origin;
+
+            // the exact bookmarklet body, with the host injected
+            (function () {
+                if (window.__raLoaded) return;
+                window.__raLoaded = 1;
+                var s = document.createElement('script');
+                s.type = 'module';
+                s.src = H + '/player-component.js';
+                document.head.appendChild(s);
+                customElements.whenDefined('math-read-aloud-player').then(function () {
+                    var p = document.createElement('math-read-aloud-player');
+                    p.setAttribute('narration', 'tts');
+                    p.setAttribute('lang', document.documentElement.lang || 'en');
+                    var host = document.querySelector('main') || document.body;
+                    while (host.firstChild) p.appendChild(host.firstChild);
+                    host.appendChild(p);
+                    window.__raPlayer = p;
+                });
+            })();
+
+            window.addEventListener('load', async () => {
+                await customElements.whenDefined('math-read-aloud-player');
+                await new Promise((r) => setTimeout(r, 1500));
+                const p = window.__raPlayer;
+                ok('bookmarklet injects the element', !!p);
+                ok('element upgraded', !!p.shadowRoot?.getElementById('player-bar'));
+                ok('tts mode', p.narrationMode === 'tts');
+                ok('no audio requested', !p.audio.getAttribute('src'));
+                ok('content moved inside', p.querySelectorAll('p').length === 2);
+                ok('segments derived', p.segments.length === 4, String(p.segments.length));
+                ok(
+                    'types',
+                    p.segments.map((s) => s.type).join(',') === 'text,text,math,text',
+                    p.segments.map((s) => s.type).join(','),
+                );
+                ok(
+                    'authored math id kept',
+                    p.segments.some((s) => s.id === 'bm-m1'),
+                );
+                document.getElementById('result').textContent = out.join('\n');
+            });
+        </script>
+    </body>
+</html>

@@ -58,7 +58,7 @@ function baseHeaders(file) {
 function resolvePath(urlPath) {
     const decoded = decodeURIComponent(urlPath.split('?')[0]);
     const relative = normalize(decoded).replace(/^(\.\.[/\\])+/, '');
-    const file = join(root, relative === '/' || relative === sep ? 'index.html' : relative);
+    const file = join(root, relative === '/' || relative === sep ? 'demo/index.html' : relative);
     // Never serve outside dist/.
     if (!file.startsWith(root)) return null;
     return file;

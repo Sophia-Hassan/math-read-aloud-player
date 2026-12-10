@@ -203,6 +203,9 @@ every sink; `analytics-endpoint` posts one JSON body per event.
 | Equations get harder across the page                       | Done   |
 | TTS narration, no audio files                              | Done   |
 | Block equations laid out horizontally in Chromium and Edge | Done   |
+| Drop-in demo: no audio file, no timeline, derived segments | Done   |
+| Bookmarklet probe on an arbitrary math page                | Done   |
+| Five-slide project deck in `docs/deck.html`                | Done   |
 | Deployed on Railway                                        | Done   |
 
 ## 11. Tests
@@ -210,12 +213,13 @@ every sink; `analytics-endpoint` posts one JSON body per event.
 | Suite                       | Count | Command                             |
 | --------------------------- | ----- | ----------------------------------- |
 | Unit (Node)                 | 31    | `npm run test:unit`                 |
-| Browser (headless Chromium) | 207   | `npm run test:browser`              |
+| Browser (headless Chromium) | 230   | `npm run test:browser`              |
 | Cross-origin embed          | 14    | `npm run test:external`             |
 | Formatting and lint         | —     | `prettier --check .` and `eslint .` |
 
 Browser pages: `player.integration.html`, `bundle.integration.html`,
-`index.integration.html`, `layout.integration.html`, `a11y.integration.html`.
+`index.integration.html`, `layout.integration.html`, `a11y.integration.html`,
+`bm.integration.html`.
 
 ## 12. Not done
 

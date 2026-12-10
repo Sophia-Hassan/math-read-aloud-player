@@ -49,8 +49,8 @@
             const origin = params.get('origin');
             const el = document.querySelector('math-read-aloud-player');
 
-            el.setAttribute('marked-stream-src', `${origin}/stream.json`);
-            el.setAttribute('audio-src', `${origin}/audio.mp3`);
+            el.setAttribute('marked-stream-src', `${origin}/demo/stream.json`);
+            el.setAttribute('audio-src', `${origin}/demo/audio.mp3`);
 
             const moduleUrl = `${origin}/player-component.js`;
             try {

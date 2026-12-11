@@ -63,9 +63,16 @@
             const shape = () => Array.from(p1.childNodes).map((n) => n.nodeName).join(',');
             const shapeBefore = shape();
             const textBefore = p1.textContent;
+            const rects = () =>
+                ['p1', 'm-inline', 'm1', 'p2'].map((id) => {
+                    const r = document.getElementById(id).getBoundingClientRect();
+                    return `${id}:${r.x.toFixed(2)},${r.y.toFixed(2)},${r.width.toFixed(2)},${r.height.toFixed(2)}`;
+                });
+            const layoutBefore = rects();
             el.updateHighlight('p1');
             ok('block highlight registered', !!CSS.highlights?.has('readaloud-block'));
             ok('page DOM untouched', shape() === shapeBefore && p1.textContent === textBefore, shape());
+            ok('no layout shift while highlighting', rects().join('|') === layoutBefore.join('|'), rects().join('|'));
             ok('inline math survives', !!p1.querySelector('#m-inline'));
             ok('no text wrapper added', p1.querySelectorAll('span').length === 0);
             ok('inline math highlighted with block', p1.querySelector('#m-inline').classList.contains('highlight-math'));

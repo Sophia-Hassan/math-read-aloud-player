@@ -648,20 +648,29 @@ class MathReadAloudPlayer extends HTMLElement {
                 outline-offset: 4px;
                 border-radius: 4px;
             }
+            /* block highlighting paints a range through ::highlight, so the page DOM and its layout never move. */
+            math-read-aloud-player ::highlight(readaloud-block) {
+                background-color: #fff3cd;
+                color: #856404;
+            }
+            /* fallback without the CSS Custom Highlight API: a class on the block itself, with no padding or
+               box-shadow, so nothing reflows. */
             math-read-aloud-player .highlight-text { 
                 background-color: #fff3cd !important; 
                 color: #856404 !important;
                 box-decoration-break: clone;
                 -webkit-box-decoration-break: clone;
-                padding: 4px 2px;
                 border-radius: 3px;
-                box-shadow: 0 0 0 2px #fff3cd;
             }
             math-read-aloud-player .highlight-math { 
                 background-color: #fff3cd !important; 
                 outline: 4px solid #ffc107 !important;
                 outline-offset: 2px;
                 border-radius: 4px;
+            }
+            math-read-aloud-player.high-contrast-active ::highlight(readaloud-block) {
+                background-color: #ffff00;
+                color: #000000;
             }
             math-read-aloud-player.high-contrast-active .highlight-text,
             math-read-aloud-player.high-contrast-active .highlight-math { 
@@ -671,6 +680,10 @@ class MathReadAloudPlayer extends HTMLElement {
                 box-shadow: none !important;
             }
             @media (forced-colors: active) {
+                math-read-aloud-player ::highlight(readaloud-block) {
+                    background-color: Highlight;
+                    color: HighlightText;
+                }
                 math-read-aloud-player .highlight-text,
                 math-read-aloud-player .highlight-math {
                     background-color: Highlight;
@@ -678,6 +691,12 @@ class MathReadAloudPlayer extends HTMLElement {
                 }
             }
             /* non-colour highlight styles (WCAG 1.4.1). */
+            math-read-aloud-player.hl-underline ::highlight(readaloud-block) {
+                background-color: transparent;
+                color: inherit;
+                text-decoration: underline 3px;
+                text-underline-offset: 4px;
+            }
             math-read-aloud-player.hl-underline .highlight-text {
                 background-color: transparent !important;
                 color: inherit !important;
@@ -688,7 +707,7 @@ class MathReadAloudPlayer extends HTMLElement {
             math-read-aloud-player.hl-underline .highlight-math {
                 background-color: transparent !important;
                 outline: none !important;
-                border-bottom: 4px solid currentColor;
+                box-shadow: inset 0 -4px 0 currentColor;
             }
             math-read-aloud-player.hl-bold .highlight-text {
                 background-color: transparent !important;
@@ -1970,7 +1989,7 @@ class MathReadAloudPlayer extends HTMLElement {
     }
 
     updateHighlight(activeId) {
-        this.querySelectorAll('.highlight-text').forEach((span) => span.replaceWith(...span.childNodes));
+        this.clearBlockHighlight();
         this.querySelectorAll('.highlight-math').forEach((math) => math.classList.remove('highlight-math'));
         // the active segment is exposed to assistive technology, not only painted, so a screen reader user.
         this.querySelectorAll('[aria-current]').forEach((node) => node.removeAttribute('aria-current'));
@@ -1984,15 +2003,28 @@ class MathReadAloudPlayer extends HTMLElement {
             if (activeElement.tagName.toLowerCase() === 'math') {
                 activeElement.classList.add('highlight-math');
             } else {
-                // wrap only text nodes so inline MathML inside a paragraph stays intact.
-                const span = document.createElement('span');
-                span.className = 'highlight-text';
-                Array.from(activeElement.childNodes)
-                    .filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
-                    .forEach((node) => span.appendChild(node));
-                if (span.childNodes.length) activeElement.appendChild(span);
+                this.setBlockHighlight(activeElement);
             }
         }
+    }
+
+    // block highlighting never rewrites the page: ::highlight paints the range and the class fallback sits on the
+    // block itself, so inline MathML keeps its place and the layout does not shift while reading.
+    setBlockHighlight(element) {
+        if (this.highlightStyle !== 'bold' && window.CSS?.highlights && typeof Highlight !== 'undefined') {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            CSS.highlights.set('readaloud-block', new Highlight(range));
+        } else {
+            element.classList.add('highlight-text');
+        }
+        // equations inside the block are highlighted with it, by class only, so nothing reflows.
+        element.querySelectorAll('math').forEach((math) => math.classList.add('highlight-math'));
+    }
+
+    clearBlockHighlight() {
+        window.CSS?.highlights?.delete('readaloud-block');
+        this.querySelectorAll('.highlight-text').forEach((node) => node.classList.remove('highlight-text'));
     }
 
     // Resumes narration at a segment boundary without ever seeking past the media.

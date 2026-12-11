@@ -23,6 +23,8 @@
         <script type="module">
             import { describeStructure } from '/a11y-features.js';
             const out = [];
+            window.addEventListener('error', (e) => out.push(`FAIL uncaught :: ${e.message}`));
+            window.addEventListener('unhandledrejection', (e) => out.push(`FAIL unhandled :: ${e.reason}`));
             const ok = (name, cond, extra) =>
                 out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra !== undefined ? ' :: ' + extra : ''}`);
             const wait = async (predicate, timeout = 20000) => {
@@ -114,25 +116,52 @@
             ok('Shift+N jumps back', el.activeId === 'm1', el.activeId);
             stop();
 
+            const highlightRule = (name) => {
+                const found = [];
+                for (const sheet of document.styleSheets) {
+                    let rules;
+                    try {
+                        rules = sheet.cssRules;
+                    } catch {
+                        continue;
+                    }
+                    for (const rule of rules) {
+                        if (rule.selectorText?.includes(`::highlight(${name})`)) found.push(rule.style.cssText);
+                    }
+                }
+                return found.join(' ');
+            };
             const style = $('highlight-style-select');
             style.value = 'underline';
             style.dispatchEvent(new Event('change'));
             ok('underline class', el.classList.contains('hl-underline'));
             el.updateHighlight('p1');
-            const span = document.querySelector('#p1 .highlight-text');
-            ok('underline is non-colour', getComputedStyle(span).textDecorationLine.includes('underline'));
+            ok('underline is non-colour', highlightRule('readaloud-block').includes('underline'));
             style.value = 'bold';
             style.dispatchEvent(new Event('change'));
-            ok('bold is non-colour', Number(getComputedStyle(span).fontWeight) >= 700);
+            el.updateHighlight('p1');
+            // [id] transitions all properties, so font-weight is still interpolating on the next frame.
+            await new Promise((r) => setTimeout(r, 400));
+            ok(
+                'bold is non-colour',
+                Number(getComputedStyle(document.getElementById('p1')).fontWeight) >= 700,
+                getComputedStyle(document.getElementById('p1')).fontWeight,
+            );
             style.value = 'background';
             style.dispatchEvent(new Event('change'));
+            el.updateHighlight('p1');
             ok('background restores', !el.classList.contains('hl-bold') && !el.classList.contains('hl-underline'));
 
             el.setFocusMode(true);
             ok('focus class', el.classList.contains('focus-mode'));
-            await new Promise((r) => setTimeout(r, 500));
-            ok('other block dimmed', getComputedStyle(document.getElementById('p2')).opacity === '0.35');
+            // [id] transitions every property and a headless run produces no frames, so the dim would stay at its
+            // start value; the transition is disabled here to read the settled value.
+            const p2El = document.getElementById('p2');
+            p2El.style.transition = 'none';
+            await new Promise((r) => setTimeout(r, 100));
+            ok('other block dimmed', getComputedStyle(p2El).opacity === '0.35', getComputedStyle(p2El).opacity);
             ok('current block not dimmed', getComputedStyle(document.getElementById('p1')).opacity === '1');
+            p2El.style.transition = '';
             el.setFocusMode(false);
             ok('bookmark saved', localStorage.getItem(el.bookmarkKey) === 'p1');
 

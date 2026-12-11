@@ -77,6 +77,8 @@ export const STRINGS = {
         neuralUnavailable: 'Neural speech unavailable. Using browser speech.',
         neuralInferenceUnavailable: 'Neural inference unavailable; using browser speech.',
         couldNotSpeak: 'Could not speak {id}; continuing with the narration.',
+        noSpeechVoices:
+            'This browser has no speech voices, so nothing could be read aloud. Try Edge, Chrome or Firefox.',
         mathReaderUnavailable: 'Math reader unavailable; reading {id} literally.',
         pitch: 'Pitch',
         voicePitch: 'Voice pitch',
@@ -213,6 +215,7 @@ export const STRINGS = {
         neuralUnavailable: 'النطق العصبي غير متاح. سيُستخدم نطق المتصفح.',
         neuralInferenceUnavailable: 'تعذّر الاستدلال العصبي؛ سيُستخدم نطق المتصفح.',
         couldNotSpeak: 'تعذّر نطق {id}؛ سيُستأنف السرد.',
+        noSpeechVoices: 'لا تتوفر أصوات نطق في هذا المتصفح، لذا تعذّرت القراءة بصوت عالٍ. جرّب Edge أو Chrome أو Firefox.',
         mathReaderUnavailable: 'قارئ الرياضيات غير متاح؛ ستُقرأ {id} قراءة حرفية.',
         pitch: 'طبقة الصوت',
         voicePitch: 'طبقة صوت القارئ',

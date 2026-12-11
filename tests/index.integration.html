@@ -25,7 +25,13 @@
             const el = doc.querySelector('math-read-aloud-player');
             ok('demo page has the element', !!el);
             ok('demo page builds the toolbar', !!el?.shadowRoot?.getElementById('player-bar'));
-            ok('demo page loads its stream', el?.segments?.length === 7, String(el?.segments?.length));
+            ok('demo page uses browser speech', el?.narrationMode === 'tts', String(el?.narrationMode));
+            ok('demo page needs no audio file', el?.collectAudioSources().length === 0);
+            ok(
+                'demo page derives its timeline from the content',
+                ['p1', 'm1', 'm2', 'm3', 'p3', 'p4', 'm4'].every((id) => el?.segments?.some((s) => s.id === id)),
+                el?.segments?.map((s) => s.id).join(','),
+            );
             ok('demo page defers MathCAT until math', el?.mathcatReady === false);
             await el.ensureMathCAT();
             ok('demo page initialises MathCAT on demand', el?.mathcatReady === true);

@@ -78,10 +78,10 @@ npm run build
 ```
 
 `dist/` holds the library (`player-component.js`, `mathcat_bg.wasm`, `Rules/`,
-`stream.schema.json`, `manifest.json`). The demo pages and their media are built separately
+`stream.schema.json`, `manifest.json`). The demo pages are built separately
 into `dist/demo/`, so nothing in the library points at a particular audio file:
-`demo/index.html` is the recorded-narration demo, `demo/drop-in.html` is the zero-asset demo
-(browser speech, no stream, no audio file).
+`demo/index.html` is the multilingual demo and `demo/drop-in.html` the minimal one; both use
+browser speech with a timeline derived from the content, so neither needs an audio file or a stream.
 
 A host page on a different origin loads it with one module script and one element:
 

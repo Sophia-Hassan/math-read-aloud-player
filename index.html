@@ -166,15 +166,12 @@
         </style>
     </head>
     <body>
-        <math-read-aloud-player marked-stream-src="stream.json">
-            <!-- FR-4.2: several audio sources per element; the first is the default. -->
-            <source slot="audio" src="audio.mp3" label="Default narration" type="audio/mpeg" />
-
+        <math-read-aloud-player narration="tts">
             <article>
                 <h1>Quadratic Equations</h1>
                 <p class="demo-note">
-                    Recorded narration with a marked stream. See <a href="drop-in.html">the drop-in demo</a> for a page
-                    with no audio file and no timeline.
+                    Multilingual demo read with browser speech; the timeline is derived from the content, so no audio
+                    file or marked stream is needed. See <a href="drop-in.html">the drop-in demo</a> for a minimal page.
                 </p>
                 <p id="p1">This is the first sentence. It will highlight first.</p>
 

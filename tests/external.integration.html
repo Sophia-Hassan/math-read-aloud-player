@@ -49,8 +49,7 @@
             const origin = params.get('origin');
             const el = document.querySelector('math-read-aloud-player');
 
-            el.setAttribute('marked-stream-src', `${origin}/demo/stream.json`);
-            el.setAttribute('audio-src', `${origin}/demo/audio.mp3`);
+            el.setAttribute('marked-stream-src', `${origin}/fixtures/stream.json`);
 
             const moduleUrl = `${origin}/player-component.js`;
             try {
@@ -84,8 +83,8 @@
             ok('mathcat initialised cross-origin', await waitFor(() => el.mathcatReady === true));
             ok(
                 'arabic rules load from the player origin',
-                await waitFor(() => !!el.arabicRules && Object.keys(el.arabicRules).length > 0),
-                String(el.arabicRules ? Object.keys(el.arabicRules).length : 0),
+                await waitFor(() => el.arabicRuleFiles > 0),
+                String(el.arabicRuleFiles ?? 0),
             );
             ok(
                 'wasm served from the player origin',

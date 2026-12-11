@@ -22,12 +22,12 @@ const MIME = {
     '.txt': 'text/plain; charset=utf-8',
 };
 
-function makeServer(baseDir, { crossOrigin }) {
+function makeServer(baseDir, { crossOrigin, fixtures = {} }) {
     return createServer(async (req, res) => {
         try {
             const url = new URL(req.url, 'http://127.0.0.1');
             const relative = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
-            const file = join(baseDir, relative === '/' ? 'index.html' : relative);
+            const file = fixtures[url.pathname] || join(baseDir, relative === '/' ? 'index.html' : relative);
             const info = await stat(file);
             if (!info.isFile()) throw new Error('not a file');
             const body = await readFile(file);
@@ -68,7 +68,11 @@ function runChrome(url) {
 }
 
 const hostServer = makeServer(join(root, 'tests'), { crossOrigin: false });
-const playerServer = makeServer(join(root, 'dist'), { crossOrigin: true });
+// the demo ships no stream, so the cross-origin stream check uses the repository's sample.
+const playerServer = makeServer(join(root, 'dist'), {
+    crossOrigin: true,
+    fixtures: { '/fixtures/stream.json': join(root, 'stream.json') },
+});
 
 await new Promise((resolve) => hostServer.listen(HOST_PORT, '127.0.0.1', resolve));
 await new Promise((resolve) => playerServer.listen(PLAYER_PORT, '127.0.0.1', resolve));

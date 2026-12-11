@@ -359,6 +359,35 @@
                     })(),
                 );
                 ok(
+                    'play in tts mode starts speaking the first segment',
+                    (() => {
+                        const derived = document.createElement('math-read-aloud-player');
+                        derived.setAttribute('narration', 'tts');
+                        derived.innerHTML = '<p id="pl1">First.</p><p id="pl2">Second.</p>';
+                        document.body.appendChild(derived);
+                        const spoken = [];
+                        const original = window.speechSynthesis.speak;
+                        window.speechSynthesis.speak = (u) => spoken.push(u.text);
+                        derived.togglePlay();
+                        window.speechSynthesis.speak = original;
+                        const result = derived.state === 'PLAYING' && spoken[0] === 'First.';
+                        derived.remove();
+                        return result;
+                    })(),
+                );
+                {
+                    const arabic = document.createElement('math-read-aloud-player');
+                    arabic.setAttribute('narration', 'tts');
+                    arabic.innerHTML =
+                        '<math id="ar-sq" lang="ar"><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><mn>1</mn></math>';
+                    document.body.appendChild(arabic);
+                    await arabic.ensureMathCAT();
+                    arabic.describeAllMath();
+                    const spoken = arabic.querySelector('#readaloud-desc-ar-sq')?.textContent || '';
+                    ok('arabic equations are spoken in arabic', /تربيع/.test(spoken), spoken);
+                    arabic.remove();
+                }
+                ok(
                     'legacy source label is the file name',
                     (() => {
                         bare.setAttribute('audio-src', 'https://cdn.example/lesson-7.mp3');

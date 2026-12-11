@@ -910,8 +910,12 @@ class MathReadAloudPlayer extends HTMLElement {
             this.logEvent('PLAY_START');
             return;
         }
+        this.setState('PLAYING');
         this.logEvent('PLAY_START');
         this.ttsGeneration += 1;
+        this.ttsFailures = 0;
+        this.ttsSuccesses = 0;
+        window.speechSynthesis?.cancel();
         this.speakTtsSegment(this.ttsCursor || 0);
     }
 
@@ -1035,8 +1039,16 @@ class MathReadAloudPlayer extends HTMLElement {
                 if (this.ttsSpeechToken !== token) return;
                 resolve();
             };
-            utterance.onend = done;
-            utterance.onerror = done;
+            utterance.onend = () => {
+                this.ttsSuccesses = (this.ttsSuccesses || 0) + 1;
+                done();
+            };
+            utterance.onerror = (event) => {
+                if (event?.error === 'synthesis-failed' || event?.error === 'synthesis-unavailable') {
+                    this.ttsFailures = (this.ttsFailures || 0) + 1;
+                }
+                done();
+            };
             window.speechSynthesis?.speak(utterance);
         });
     }
@@ -1058,6 +1070,11 @@ class MathReadAloudPlayer extends HTMLElement {
         this.progressBar.value = '0';
         this.currentTimeDisplay.textContent = '0';
         this.setState('IDLE');
+        if (this.ttsFailures > 0 && !this.ttsSuccesses) {
+            this.statusKey = 'noSpeechVoices';
+            this.announce(this.t('noSpeechVoices'));
+            this.logEvent('tts_unavailable', { failures: this.ttsFailures });
+        }
         this.maybeOpenSus();
     }
 
@@ -1263,8 +1280,20 @@ class MathReadAloudPlayer extends HTMLElement {
             console.log('✅ MathCAT WASM initialized locally with rules!');
             // load the Arabic rules after the English init so a broken rule file never blocks startup.
             try {
-                this.arabicRules = await loadArabicRules(this.buildVersion);
-                console.log(`✅ Arabic MathCAT rules loaded (${Object.keys(this.arabicRules).length} files).`);
+                const rules = await loadArabicRules(this.buildVersion);
+                this.arabicRuleFiles = Object.keys(rules).length;
+                // the wasm can reject a rule set it loaded; only rules it accepts are kept.
+                try {
+                    initMathCAT({ Language: 'ar', Rules: rules });
+                    this.arabicRules = rules;
+                    console.log(`✅ Arabic MathCAT rules loaded (${Object.keys(rules).length} files).`);
+                } catch (error) {
+                    console.warn('MathCAT rejected the Arabic rules; Arabic math uses arabic-math.js.', error);
+                    this.logEvent('arabic_rules_rejected', { error: String(error).slice(0, 200) });
+                }
+                initMathCAT('en');
+                this.mathcatLang = 'en';
+                this.applyMathcatPreferences();
             } catch (error) {
                 console.warn('Arabic MathCAT rules unavailable; Arabic math uses arabic-math.js.', error);
             }
@@ -1970,8 +1999,7 @@ class MathReadAloudPlayer extends HTMLElement {
     resumeAudio(at) {
         // in TTS mode there is no media to seek, so advance to the next segment.
         if (this.narrationMode === 'tts') {
-            const index = this.segments.findIndex((s) => at >= s.start && at < s.end);
-            this.speakTtsSegment(index === -1 ? this.ttsCursor + 1 : index + 1);
+            this.speakTtsSegment(this.ttsCursor + 1);
             return;
         }
         const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : at;
@@ -2357,6 +2385,7 @@ class MathReadAloudPlayer extends HTMLElement {
         utterance.onend = () => {
             clearWatchdog();
             if (!ctx.isCurrent()) return;
+            this.ttsSuccesses = (this.ttsSuccesses || 0) + 1;
             ctx.index += 1;
             if (ctx.index >= ctx.chunks.length) {
                 this.finishMathSpeech(ctx.segment, ctx.isReplay);
@@ -2377,6 +2406,9 @@ class MathReadAloudPlayer extends HTMLElement {
             clearWatchdog();
             if (!ctx.isCurrent()) return;
             console.error('Browser speech failed for math segment:', event?.error ?? event);
+            if (event?.error === 'synthesis-failed' || event?.error === 'synthesis-unavailable') {
+                this.ttsFailures = (this.ttsFailures || 0) + 1;
+            }
             // a failed utterance must be announced, not swallowed.
             this.announce(this.t('couldNotSpeak', { id: ctx.segment.id }));
             this.logEvent('math_speech_failed', { id: ctx.segment.id, error: event?.error ?? 'unknown' });

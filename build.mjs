@@ -43,9 +43,6 @@ const dropInHtml = (await readFile(join(root, 'demo-drop-in.html'), 'utf8')).rep
     'src="../player-component.js"',
 );
 await writeFile(join(demo, 'drop-in.html'), dropInHtml);
-for (const file of ['stream.json', 'audio.mp3']) {
-    await cp(join(root, file), join(demo, file));
-}
 
 const sizes = {};
 const gzipped = {};

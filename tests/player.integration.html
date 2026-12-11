@@ -401,6 +401,109 @@
                 ok('http url is versioned', bare.versionedAssetUrl('https://cdn.example/a.mp3').includes('v='));
                 bare.remove();
 
+                {
+                    // an "interrupted" utterance is a stop, not a failure: the rest of the equation is spoken.
+                    const p = document.createElement('math-read-aloud-player');
+                    p.setAttribute('narration', 'tts');
+                    p.innerHTML = '<math id="int-m"><mi>a</mi></math>';
+                    document.body.appendChild(p);
+                    const spoken = [];
+                    const original = window.speechSynthesis.speak;
+                    window.speechSynthesis.speak = (u) => spoken.push(u);
+                    const token = Symbol('interrupted');
+                    p.mathSpeechToken = token;
+                    p.speakBrowserChunks({
+                        text: 'a, b, c',
+                        lang: 'en',
+                        voice: null,
+                        segment: { id: 'int-m', type: 'math', start: 0, end: 1 },
+                        isReplay: false,
+                        token,
+                    });
+                    spoken[0].onerror({ error: 'interrupted' });
+                    const continued = spoken.length === 2 && spoken[1].text === 'b';
+                    const names = p.eventLog.map((e) => e.name);
+                    ok(
+                        'interrupted math speech continues with the next clause',
+                        continued,
+                        spoken.map((u) => u.text).join('|'),
+                    );
+                    ok(
+                        'interrupted math speech is not logged as a failure',
+                        names.includes('math_speech_stopped') && !names.includes('math_speech_failed'),
+                        names.join(','),
+                    );
+                    p.cancelMathSpeech();
+                    window.speechSynthesis.speak = original;
+                    p.remove();
+                }
+                {
+                    // a cancel invalidates the run, so its late error cannot resume the narration.
+                    const p = document.createElement('math-read-aloud-player');
+                    p.setAttribute('narration', 'tts');
+                    p.innerHTML = '<math id="can-m"><mi>a</mi></math>';
+                    document.body.appendChild(p);
+                    const spoken = [];
+                    const original = window.speechSynthesis.speak;
+                    window.speechSynthesis.speak = (u) => spoken.push(u);
+                    const token = Symbol('cancelled');
+                    p.mathSpeechToken = token;
+                    p.isSpeakingMath = true;
+                    p.speakBrowserChunks({
+                        text: 'a, b',
+                        lang: 'en',
+                        voice: null,
+                        segment: { id: 'can-m', type: 'math', start: 0, end: 1 },
+                        isReplay: false,
+                        token,
+                    });
+                    p.cancelMathSpeech();
+                    spoken[0].onerror({ error: 'interrupted' });
+                    const names = p.eventLog.map((e) => e.name);
+                    ok(
+                        'a cancelled math run ignores its late error',
+                        spoken.length === 1 && !names.includes('math_speech_failed') && p.isSpeakingMath === false,
+                        names.join(','),
+                    );
+                    window.speechSynthesis.speak = original;
+                    p.remove();
+                }
+
+                {
+                    // pausing in tts mode must not cancel the equation, or the formula is skipped.
+                    const p = document.createElement('math-read-aloud-player');
+                    p.setAttribute('narration', 'tts');
+                    p.innerHTML = '<math id="pause-m"><mi>a</mi></math>';
+                    document.body.appendChild(p);
+                    const spoken = [];
+                    const original = window.speechSynthesis.speak;
+                    window.speechSynthesis.speak = (u) => spoken.push(u);
+                    const token = Symbol('paused');
+                    p.mathSpeechToken = token;
+                    p.isSpeakingMath = true;
+                    p.setState('PLAYING');
+                    p.speakBrowserChunks({
+                        text: 'a, b',
+                        lang: 'en',
+                        voice: null,
+                        segment: { id: 'pause-m', type: 'math', start: 0, end: 1 },
+                        isReplay: false,
+                        token,
+                    });
+                    p.togglePlay();
+                    const kept = p.mathSpeechToken === token && p.isSpeakingMath === true && p.state === 'PAUSED';
+                    spoken[0].onend();
+                    await wait(700);
+                    ok(
+                        'pausing tts keeps the equation run alive',
+                        kept && spoken.length === 2,
+                        `${p.state} ${spoken.length}`,
+                    );
+                    p.cancelMathSpeech();
+                    window.speechSynthesis.speak = original;
+                    p.remove();
+                }
+
                 document.getElementById('result').textContent = out.join('\n');
                 document.title = out.some((l) => l.startsWith('FAIL')) ? 'FAILED' : 'ALLPASS';
             });

@@ -841,8 +841,7 @@ class MathReadAloudPlayer extends HTMLElement {
 
     async reload() {
         this.stopSyncLoop();
-        window.speechSynthesis?.cancel();
-        this.isSpeakingMath = false;
+        this.cancelMathSpeech();
         this.activeId = null;
         this.updateHighlight(null);
         await this.loadStream();
@@ -853,13 +852,7 @@ class MathReadAloudPlayer extends HTMLElement {
 
     disconnectedCallback() {
         this.stopSyncLoop();
-        window.speechSynthesis?.cancel();
-        this.isSpeakingMath = false;
-        if (this.mathSpeechCtx) {
-            if (this.mathSpeechCtx.timer) clearTimeout(this.mathSpeechCtx.timer);
-            if (this.mathSpeechCtx.watchdog) clearTimeout(this.mathSpeechCtx.watchdog);
-            this.mathSpeechCtx = null;
-        }
+        this.cancelMathSpeech();
         try {
             this.audio?.pause();
         } catch (error) {
@@ -934,7 +927,7 @@ class MathReadAloudPlayer extends HTMLElement {
         this.ttsGeneration += 1;
         this.ttsFailures = 0;
         this.ttsSuccesses = 0;
-        window.speechSynthesis?.cancel();
+        this.cancelMathSpeech();
         this.speakTtsSegment(this.ttsCursor || 0);
     }
 
@@ -1081,7 +1074,7 @@ class MathReadAloudPlayer extends HTMLElement {
     }
 
     finishTts() {
-        window.speechSynthesis?.cancel();
+        this.cancelMathSpeech();
         this.ttsGeneration += 1;
         this.isSpeakingMath = false;
         this.ttsCursor = 0;
@@ -1777,15 +1770,14 @@ class MathReadAloudPlayer extends HTMLElement {
     }
 
     togglePlay() {
-        // a click during math speech must not start the narration underneath it.
-        if (this.isSpeakingMath) {
-            window.speechSynthesis?.cancel();
-            this.isSpeakingMath = false;
-        }
+        // in tts mode pausing synthesis pauses the equation too, so the run must not be cancelled
+        // here or the formula is dropped and never spoken.
         if (this.narrationMode === 'tts') {
             this.toggleTtsPlayback();
             return;
         }
+        // a click during math speech must not start the narration underneath it.
+        if (this.isSpeakingMath) this.cancelMathSpeech();
         if (this.audio.paused) {
             const playback = this.audio.play();
             if (playback && typeof playback.catch === 'function') {
@@ -1825,7 +1817,7 @@ class MathReadAloudPlayer extends HTMLElement {
         this.replayCount += 1;
         this.logEvent('MATH_REPLAY', { id: segment.id });
         // stop the in-flight utterance so its onend cannot resume the narration.
-        window.speechSynthesis?.cancel();
+        this.cancelMathSpeech();
         this.speakMathSegment(segment, true);
     }
 
@@ -1859,6 +1851,22 @@ class MathReadAloudPlayer extends HTMLElement {
             this.announce(this.t('equationResumed'));
             this.logEvent('math_resumed', { id: this.currentMathSegment.id });
         }
+    }
+
+    // every cancel of equation speech goes through here: the token is replaced first, so the
+    // utterance that is being stopped can no longer report itself as the current run.
+    cancelMathSpeech() {
+        this.mathSpeechToken = Symbol('mathSpeechCancelled');
+        const ctx = this.mathSpeechCtx;
+        if (ctx) {
+            if (ctx.timer) clearTimeout(ctx.timer);
+            if (ctx.watchdog) clearTimeout(ctx.watchdog);
+            ctx.timer = null;
+            ctx.watchdog = null;
+        }
+        this.mathSpeechCtx = null;
+        this.isSpeakingMath = false;
+        window.speechSynthesis?.cancel();
     }
 
     // a replay finishes without resuming the narration, so the reader stays where they were in the audio instead of being carried forward.
@@ -2409,6 +2417,8 @@ class MathReadAloudPlayer extends HTMLElement {
             () => {
                 if (!ctx.isCurrent()) return;
                 console.warn('Speech watchdog fired for a math chunk; continuing.');
+                // the stuck utterance is cancelled with the run, so it cannot fire a late error.
+                this.cancelMathSpeech();
                 this.finishMathSpeech(ctx.segment, ctx.isReplay);
             },
             Math.max(15000, words * 600),
@@ -2437,13 +2447,27 @@ class MathReadAloudPlayer extends HTMLElement {
         utterance.onerror = (event) => {
             clearWatchdog();
             if (!ctx.isCurrent()) return;
-            console.error('Browser speech failed for math segment:', event?.error ?? event);
-            if (event?.error === 'synthesis-failed' || event?.error === 'synthesis-unavailable') {
+            const reason = event?.error ?? 'unknown';
+            // "interrupted" is a stop, not a failure: the player cancelled the run, or the browser
+            // flushed its queue. The rest of the equation is still spoken instead of being dropped.
+            if (reason === 'interrupted' || reason === 'canceled' || reason === 'cancelled') {
+                this.logEvent('math_speech_stopped', { id: ctx.segment.id, error: reason });
+                ctx.index += 1;
+                if (ctx.index >= ctx.chunks.length) {
+                    this.finishMathSpeech(ctx.segment, ctx.isReplay);
+                    this.logEvent('math_completed', { id: ctx.segment.id });
+                    return;
+                }
+                this.speakChunk(ctx);
+                return;
+            }
+            console.error('Browser speech failed for math segment:', reason);
+            if (reason === 'synthesis-failed' || reason === 'synthesis-unavailable') {
                 this.ttsFailures = (this.ttsFailures || 0) + 1;
             }
             // a failed utterance must be announced, not swallowed.
             this.announce(this.t('couldNotSpeak', { id: ctx.segment.id }));
-            this.logEvent('math_speech_failed', { id: ctx.segment.id, error: event?.error ?? 'unknown' });
+            this.logEvent('math_speech_failed', { id: ctx.segment.id, error: reason });
             this.finishMathSpeech(ctx.segment, ctx.isReplay);
         };
 
@@ -2894,7 +2918,7 @@ class MathReadAloudPlayer extends HTMLElement {
 
     toggleMute() {
         if (this.narrationMode === 'tts') {
-            window.speechSynthesis?.cancel();
+            this.cancelMathSpeech();
             this.setState('PAUSED');
             this.logParam('muted', true);
             return;
@@ -2931,10 +2955,7 @@ class MathReadAloudPlayer extends HTMLElement {
 
     seekTo(id) {
         if (this.segments.length === 0) return;
-        if (this.isSpeakingMath) {
-            window.speechSynthesis.cancel();
-            this.isSpeakingMath = false;
-        }
+        if (this.isSpeakingMath) this.cancelMathSpeech();
         const segment = this.segments.find((s) => s.id === id);
         if (segment) {
             if (this.narrationMode === 'tts') {
@@ -2942,7 +2963,7 @@ class MathReadAloudPlayer extends HTMLElement {
                 this.logEvent('SEEK', { id: id });
                 this.setState('PLAYING');
                 this.ttsGeneration += 1;
-                window.speechSynthesis?.cancel();
+                this.cancelMathSpeech();
                 this.speakTtsSegment(index);
                 return;
             }

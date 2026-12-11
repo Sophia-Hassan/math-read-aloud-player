@@ -60,7 +60,10 @@
             el.setState('IDLE');
 
             const p1 = document.getElementById('p1');
-            const shape = () => Array.from(p1.childNodes).map((n) => n.nodeName).join(',');
+            const shape = () =>
+                Array.from(p1.childNodes)
+                    .map((n) => n.nodeName)
+                    .join(',');
             const shapeBefore = shape();
             const textBefore = p1.textContent;
             const rects = () =>
@@ -75,7 +78,10 @@
             ok('no layout shift while highlighting', rects().join('|') === layoutBefore.join('|'), rects().join('|'));
             ok('inline math survives', !!p1.querySelector('#m-inline'));
             ok('no text wrapper added', p1.querySelectorAll('span').length === 0);
-            ok('inline math highlighted with block', p1.querySelector('#m-inline').classList.contains('highlight-math'));
+            ok(
+                'inline math highlighted with block',
+                p1.querySelector('#m-inline').classList.contains('highlight-math'),
+            );
             ok('aria-current set', p1.getAttribute('aria-current') === 'true');
 
             el.updateHighlight('m1');
